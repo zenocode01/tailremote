@@ -212,5 +212,19 @@
   "terminal.starting": "正在启动终端…",
   "terminal.placeholder": "输入命令后按回车",
   "terminal.exited": "终端会话已结束。",
-  "terminal.failed": "终端连接失败。"
+  "terminal.failed": "终端连接失败。",
+  "toolbar.power": "电源",
+  "power.lock": "锁屏",
+  "power.sleep": "睡眠",
+  "power.restart": "重启",
+  "power.shutdown": "关机",
+  "power.confirmLock": "锁定此桌面？",
+  "power.confirmSleep": "让这台电脑进入睡眠？",
+  "power.confirmRestart": "重启这台电脑？",
+  "power.confirmShutdown": "关闭这台电脑？",
+  "power.warning": "你的远程会话将会断开。",
+  "power.cancel": "取消",
+  "power.sending": "正在发送请求…",
+  "power.sent": "请求已发送。",
+  "power.requestFailed": "无法完成电源操作。"
 }

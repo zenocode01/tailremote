@@ -1,4 +1,4 @@
-export const I18N_VERSION = 'd62f62bccc8a';
+export const I18N_VERSION = 'db4b977b4d60';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -93,6 +93,7 @@ const EN_DICT = {
   "toolbar.mouseAria": "Toggle mouse buttons",
   "toolbar.files": "Files",
   "toolbar.terminal": "Terminal",
+  "toolbar.power": "Power",
   "toolbar.keys": "Keys",
   "toolbar.fullscreen": "Full screen",
   "toolbar.exitFullscreen": "Exit full screen",
@@ -232,6 +233,19 @@ const EN_DICT = {
   "terminal.placeholder": "Type a command and press Enter",
   "terminal.exited": "Terminal session ended.",
   "terminal.failed": "Terminal connection failed.",
+  "power.lock": "Lock",
+  "power.sleep": "Sleep",
+  "power.restart": "Restart",
+  "power.shutdown": "Shut down",
+  "power.confirmLock": "Lock this desktop?",
+  "power.confirmSleep": "Put this computer to sleep?",
+  "power.confirmRestart": "Restart this computer?",
+  "power.confirmShutdown": "Shut down this computer?",
+  "power.warning": "Your remote session will disconnect.",
+  "power.cancel": "Cancel",
+  "power.sending": "Sending request\u2026",
+  "power.sent": "Request sent.",
+  "power.requestFailed": "Could not complete the power action.",
 };
 
 const packs = Object.create(null);

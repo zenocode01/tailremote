@@ -3,6 +3,7 @@ import { displayModeControls, getDisplayModeVersion, resolveOfferMaxSize, viewer
 import { renderFilePanel } from './file-browser.js';
 import { localizeError, onLanguageChange, t } from './i18n.js';
 import { renderTerminalPanel } from './terminal.js';
+import { renderPowerPanel } from './power.js';
 import { el, formatNetworkPath, renderStreamPanel, segmentedField } from './panel-stream.js';
 
 export { formatNetworkPath };
@@ -510,6 +511,11 @@ export function installPanels({
     if (!openPanel(t('toolbar.terminal'), $('terminalButton'), 'terminal')) return;
     const terminal = renderTerminalPanel({ content });
     disposeTerminal = terminal.dispose;
+  };
+
+  $('powerButton').onclick = () => {
+    if (!openPanel(t('toolbar.power'), $('powerButton'), 'power')) return;
+    renderPowerPanel({ content });
   };
 
   $('qualityButton').onclick = () => {

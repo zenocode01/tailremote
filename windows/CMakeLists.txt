@@ -149,6 +149,7 @@ add_library(host STATIC
   host/files/FileRoutes.cpp
   host/terminal/Terminal.cpp
   host/terminal/TerminalRoutes.cpp
+  host/power/PowerRoutes.cpp
   host/DirectNetwork.cpp
   host/mdns/DirectMdns.cpp
   host/Firewall.cpp

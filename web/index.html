@@ -18,6 +18,7 @@
     <link rel="modulepreload" href="/display-switcher.js" />
     <link rel="modulepreload" href="/file-browser.js" />
     <link rel="modulepreload" href="/terminal.js" />
+    <link rel="modulepreload" href="/power.js" />
     <link rel="modulepreload" href="/i18n.js" />
     <link rel="modulepreload" href="/input.js" />
     <link rel="modulepreload" href="/input-sender.js" />
@@ -223,6 +224,12 @@
             <path d="m4.5 6.25 2.25 1.75-2.25 1.75M8.25 9.75h3" />
           </svg>
           <span class="btnLabel" data-i18n="toolbar.terminal">Terminal</span>
+        </button>
+        <button id="powerButton" aria-haspopup="dialog" aria-expanded="false" aria-label="Power" data-i18n-aria="toolbar.power">
+          <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 2.25v5M5.25 4a4.5 4.5 0 1 0 5.5 0" />
+          </svg>
+          <span class="btnLabel" data-i18n="toolbar.power">Power</span>
         </button>
         <button id="sound" aria-pressed="true">
           <svg class="icon icon-off" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

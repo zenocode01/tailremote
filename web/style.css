@@ -2014,6 +2014,89 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
 #viewer.booting #connectionTitle {
   visibility: hidden;
 }
+#panel[data-kind='power'] {
+  width: min(420px, calc(100% - 24px));
+  padding: 14px;
+}
+.power {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.powerGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.powerAction {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 78px !important;
+  padding: 10px 8px !important;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  background: rgba(255, 255, 255, 0.05) !important;
+  color: var(--ink) !important;
+  font-size: 12.5px;
+}
+.powerAction:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1) !important;
+}
+.powerAction.danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.16) !important;
+  border-color: rgba(239, 68, 68, 0.32) !important;
+  color: #fca5a5 !important;
+}
+.powerConfirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 10px;
+  background: rgba(0, 0, 0, 0.2);
+}
+.powerConfirm[hidden] {
+  display: none;
+}
+.powerConfirmTitle {
+  font-size: 13px;
+  font-weight: 560;
+}
+.powerWarning {
+  font-size: 12px;
+  color: var(--faint);
+}
+.powerConfirmActions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+.powerConfirmBtn {
+  min-height: 0 !important;
+  padding: 6px 12px !important;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+.powerConfirmBtn.danger {
+  background: rgba(239, 68, 68, 0.22) !important;
+  border-color: rgba(239, 68, 68, 0.4) !important;
+  color: #fecaca !important;
+}
+.powerStatus {
+  font-size: 12px;
+  color: var(--faint);
+}
+.powerStatus.error {
+  color: #fca5a5;
+}
+.powerStatus[hidden] {
+  display: none;
+}
 #panel[data-kind='terminal'] {
   width: min(760px, calc(100% - 24px));
   padding: 14px;
