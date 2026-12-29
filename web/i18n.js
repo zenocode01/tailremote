@@ -1,4 +1,4 @@
-export const I18N_VERSION = 'db4b977b4d60';
+export const I18N_VERSION = '991ed3f91710';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -113,6 +113,8 @@ const EN_DICT = {
   "panel.streamMode": "Mode",
   "panel.auto": "Maxxing",
   "panel.dataSaver": "Data Saver",
+  "panel.privacyMode": "Privacy mode",
+  "panel.privacyDesc": "Black out the host screen while you control it remotely.",
   "panel.streamModeDesc": "Sharp image with best smoothness when possible. Data Saver uses less bandwidth.",
   "panel.statsHud": "Stats HUD",
   "panel.off": "Off",

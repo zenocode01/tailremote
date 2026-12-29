@@ -598,5 +598,6 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
     registerFileRoutes(srv);
     registerTerminalRoutes(srv);
     registerPowerRoutes(srv);
+    registerPrivacyRoutes(srv);
 }
 } // namespace tv::host_detail

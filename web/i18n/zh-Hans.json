@@ -226,5 +226,7 @@
   "power.cancel": "取消",
   "power.sending": "正在发送请求…",
   "power.sent": "请求已发送。",
-  "power.requestFailed": "无法完成电源操作。"
+  "power.requestFailed": "无法完成电源操作。",
+  "panel.privacyMode": "隐私模式",
+  "panel.privacyDesc": "远程控制时让主机本地屏幕黑屏。"
 }

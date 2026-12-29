@@ -261,6 +261,31 @@ export function renderStreamPanel({
     });
   }
 
+  const privacyRow = segmentedField(
+    content,
+    t('panel.privacyMode'),
+    [
+      ['off', t('panel.off')],
+      ['on', t('panel.on')],
+    ],
+    'off',
+    async (value) => {
+      try {
+        const res = await api('/api/privacy', 'POST', { enabled: value === 'on' });
+        syncPrivacyRow(Boolean(res?.enabled));
+      } catch {
+        syncPrivacyRow(false);
+      }
+    },
+  );
+  const privacyButtons = [...privacyRow.querySelectorAll('.segmented button')];
+  function syncPrivacyRow(on) {
+    if (privacyButtons[0]) privacyButtons[0].setAttribute('aria-pressed', String(!on));
+    if (privacyButtons[1]) privacyButtons[1].setAttribute('aria-pressed', String(on));
+  }
+  content.append(el('p', t('panel.privacyDesc'), 'sub'));
+  api('/api/privacy').then((res) => syncPrivacyRow(Boolean(res?.enabled))).catch(() => {});
+
   return {
     syncDataSaverUi,
     dispose() {

@@ -100,6 +100,7 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state);
 void registerFileRoutes(http::Server& srv);
 void registerTerminalRoutes(http::Server& srv);
 void registerPowerRoutes(http::Server& srv);
+void registerPrivacyRoutes(http::Server& srv);
 void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state);
 void registerPeersRoute(http::Server& server, HostState& state, std::function<void()> onLocalRequest = {});
 } // namespace tv::host_detail
