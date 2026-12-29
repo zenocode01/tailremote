@@ -54,6 +54,7 @@ void registerPeersRoute(http::Server& server, HostState& state, std::function<vo
                    .set("os", p.os)
                    .set("available", p.available)
                    .set("uiCapable", p.uiCapable)
+                   .set("terminalCapable", p.terminalCapable)
                    .set("canWake", !p.lan.empty())
                    .set("viewing", p.viewing);
                 if (!p.lan.empty()) {
@@ -74,6 +75,8 @@ void registerPeersRoute(http::Server& server, HostState& state, std::function<vo
             const auto verified = state.peerCache.get(peers, refresh);
             std::vector<TailnetPeer> merged = peers;
             for (auto& p : merged) {
+                p.available = p.online;
+                p.terminalCapable = false;
                 bool found = false;
                 for (const auto& v : verified) {
                     const bool sameId = !p.id.empty() && p.id == v.id;
@@ -88,6 +91,7 @@ void registerPeersRoute(http::Server& server, HostState& state, std::function<vo
                 if (!found) {
                     p.uiCapable = false;
                     p.viewing = false;
+                    p.terminalCapable = p.online && p.os != "android" && p.os != "ios";
                 }
             }
             return writePeers(merged, true);

@@ -303,7 +303,7 @@ export function renderStreamPanel({
       const info = el('div', null, 'streamDeviceInfo');
       info.append(el('span', peer.name || peer.dns || peer.id || 'Device', 'streamDeviceName'));
       const metaParts = [peer.os, peer.available ? t('panel.deviceOnline') : t('panel.deviceOffline')];
-      if (peer.uiCapable === false) metaParts.push(t('panel.terminalOnly'));
+      if (peer.uiCapable === false && peer.terminalCapable !== false) metaParts.push(t('panel.terminalOnly'));
       const meta = metaParts.filter(Boolean).join(' \u00b7 ');
       info.append(el('span', meta, 'streamDeviceMeta'));
       row.append(info);
@@ -313,7 +313,7 @@ export function renderStreamPanel({
         link.target = '_blank';
         link.rel = 'noopener';
         row.append(link);
-      } else if (peer.dns || peer.name) {
+      } else if (peer.uiCapable === false && peer.terminalCapable !== false && (peer.dns || peer.name)) {
         const term = el('button', t('panel.openTerminal'), 'streamDeviceOpen');
         term.type = 'button';
         term.onclick = () => {

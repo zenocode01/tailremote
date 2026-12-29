@@ -419,6 +419,7 @@ void connectPeer(size_t i) {
         invalidateControl(FirstPeer + int(i));
     };
     if (!peers[i].uiCapable) {
+        if (!peers[i].terminalCapable) return;
         const std::wstring host = peers[i].dns.empty() ? peers[i].name : peers[i].dns;
         if (!host.empty()) {
             const std::wstring cmd = L"/k ssh " + host;

@@ -208,7 +208,7 @@ static void drawControl(int id) {
         const std::wstring fbKey = peerFeedbackKey(peer);
         const auto fbIt = peerWakeFeedback.find(fbKey);
         const bool hasWakeFeedback = isOffline && fbIt != peerWakeFeedback.end() && GetTickCount64() < fbIt->second.expiresAt;
-        const bool hasAction = !isOffline || peer.canWake;
+        const bool hasAction = (!isOffline && (peer.uiCapable || peer.terminalCapable)) || (isOffline && peer.canWake);
         auto connectLabel = hasAction ? peerActionLabel(peer) : std::wstring();
         float labelW = hasAction ? measureTextWidth(connectLabel, fmtSemiBold.Get()) : 0.0f;
         float btnW = peerActionButtonWidth(bw);

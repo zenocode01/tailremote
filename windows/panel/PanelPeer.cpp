@@ -108,7 +108,7 @@ std::wstring peerActionLabel(const Peer &peer) {
         return T(tv::i18n::Key::DeviceWakeBtn);
     }
     if (!peer.uiCapable) {
-        return L"SSH";
+        return peer.terminalCapable ? L"SSH" : std::wstring();
     }
     return (!stalePeers && peer.viewing && !peerIsControlling(peer)) ? T(tv::i18n::Key::DeviceShowBtn)
                                                                      : T(tv::i18n::Key::DeviceConnectBtn);
