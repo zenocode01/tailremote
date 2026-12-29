@@ -1,4 +1,4 @@
-export const I18N_VERSION = 'ad42c1fd097e';
+export const I18N_VERSION = '875cade8aea7';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -226,6 +226,7 @@ const EN_DICT = {
   "files.searching": "Searching\u2026",
   "files.searchNoResults": "No matching files.",
   "files.searchTruncated": "Showing the first 200 matches.",
+  "files.showMore": "Show more ({count} remaining)",
 };
 
 const packs = Object.create(null);

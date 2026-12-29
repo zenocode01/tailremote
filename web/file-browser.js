@@ -115,6 +115,8 @@ export function renderFilePanel({ content, showToast }) {
   let searchTruncated = false;
   let searchTimer = null;
   let searchSeq = 0;
+  const PAGE_SIZE = 200;
+  let displayLimit = PAGE_SIZE;
   let previewSeq = 0;
   let previewAbort = null;
   const rowActions = [];
@@ -418,6 +420,28 @@ export function renderFilePanel({ content, showToast }) {
     return row;
   }
 
+  function loadMoreRows() {
+    const total = searchQuery ? searchEntries.length : (listing?.entries.length || 0);
+    if (displayLimit >= total) return;
+    const prevScroll = list.scrollTop;
+    displayLimit = Math.min(total, displayLimit + PAGE_SIZE);
+    renderList();
+    list.scrollTop = prevScroll;
+  }
+
+  function appendShowMore(total) {
+    if (total <= displayLimit) return;
+    const more = makeButton(t('files.showMore', { count: total - displayLimit }), 'fbShowMore');
+    more.dataset.fbAction = 'showMore';
+    more.onclick = loadMoreRows;
+    list.append(more);
+  }
+
+  list.onscroll = () => {
+    if (busy || uploading) return;
+    if (list.scrollTop + list.clientHeight >= list.scrollHeight - 80) loadMoreRows();
+  };
+
   function renderList() {
     list.replaceChildren();
     rowActions.length = 0;
@@ -427,7 +451,8 @@ export function renderFilePanel({ content, showToast }) {
         syncButtons();
         return;
       }
-      for (const entry of searchEntries) list.append(makeRow(entry, { showPath: true }));
+      for (const entry of searchEntries.slice(0, displayLimit)) list.append(makeRow(entry, { showPath: true }));
+      appendShowMore(searchEntries.length);
       if (searchTruncated) list.append(el('div', t('files.searchTruncated'), 'fbNote'));
       syncButtons();
       return;
@@ -441,7 +466,8 @@ export function renderFilePanel({ content, showToast }) {
       syncButtons();
       return;
     }
-    for (const entry of listing.entries) list.append(makeRow(entry));
+    for (const entry of listing.entries.slice(0, displayLimit)) list.append(makeRow(entry));
+    appendShowMore(listing.entries.length);
     if (listing.truncated) list.append(el('div', t('files.truncated'), 'fbNote'));
     syncButtons();
   }
@@ -450,6 +476,7 @@ export function renderFilePanel({ content, showToast }) {
     if (disposed) return;
     if (searchQuery) resetSearch();
     hidePreview();
+    displayLimit = PAGE_SIZE;
     const seq = ++loadSeq;
     busy = true;
     setStatus(t('files.loading'));
@@ -916,6 +943,7 @@ export function renderFilePanel({ content, showToast }) {
     searchQuery = '';
     searchEntries = [];
     searchTruncated = false;
+    displayLimit = PAGE_SIZE;
   }
 
   async function runSearch() {
@@ -930,6 +958,7 @@ export function renderFilePanel({ content, showToast }) {
       renderList();
       return;
     }
+    displayLimit = PAGE_SIZE;
     busy = true;
     setStatus(t('files.searching'));
     syncButtons();
