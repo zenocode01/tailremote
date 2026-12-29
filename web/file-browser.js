@@ -127,6 +127,7 @@ export function renderFilePanel({ content, showToast }) {
   selectAllLabel.append(selectAllCheckbox, el('span', t('files.selectAll')));
   const newFolderButton = makeButton(t('files.newFolder'), 'fbAction');
   const uploadButton = makeButton(t('files.upload'), 'fbAction');
+  const uploadFolderButton = makeButton(t('files.uploadFolder'), 'fbAction');
   const downloadSelectedButton = makeButton(t('files.download'), 'fbAction');
   const deleteSelectedButton = makeButton(t('files.delete'), 'fbAction danger');
   const copyButton = makeButton(t('files.copy'), 'fbAction');
@@ -134,13 +135,14 @@ export function renderFilePanel({ content, showToast }) {
   const pasteButton = makeButton(t('files.paste'), 'fbAction');
   newFolderButton.dataset.fbAction = 'mkdir';
   uploadButton.dataset.fbAction = 'upload';
+  uploadFolderButton.dataset.fbAction = 'uploadFolder';
   downloadSelectedButton.dataset.fbAction = 'downloadSelected';
   deleteSelectedButton.dataset.fbAction = 'deleteSelected';
   copyButton.dataset.fbAction = 'copy';
   cutButton.dataset.fbAction = 'cut';
   pasteButton.dataset.fbAction = 'paste';
-  actions.append(selectAllLabel, newFolderButton, uploadButton, downloadSelectedButton, deleteSelectedButton,
-    copyButton, cutButton, pasteButton);
+  actions.append(selectAllLabel, newFolderButton, uploadButton, uploadFolderButton, downloadSelectedButton,
+    deleteSelectedButton, copyButton, cutButton, pasteButton);
 
   const fileInput = el('input');
   fileInput.type = 'file';
@@ -148,12 +150,23 @@ export function renderFilePanel({ content, showToast }) {
   fileInput.hidden = true;
   fileInput.className = 'fbFileInput';
 
+  const folderInput = el('input');
+  folderInput.type = 'file';
+  folderInput.multiple = true;
+  folderInput.webkitdirectory = true;
+  folderInput.hidden = true;
+  folderInput.className = 'fbFolderInput';
+
+  const uploadQueue = el('div', null, 'fbQueue');
+  uploadQueue.hidden = true;
+  uploadQueue.setAttribute('role', 'status');
+
   const status = el('div', null, 'fbStatus');
   status.setAttribute('role', 'status');
   status.hidden = true;
 
   const list = el('div', null, 'fbList');
-  root.append(nav, chips, crumbs, actions, fileInput, status, list);
+  root.append(nav, chips, crumbs, actions, fileInput, folderInput, uploadQueue, status, list);
   content.append(root);
 
   function setStatus(message, isError = false) {
@@ -174,6 +187,7 @@ export function renderFilePanel({ content, showToast }) {
     homeButton.disabled = !idle || !home || currentPath.toLowerCase() === home.toLowerCase();
     newFolderButton.disabled = !idle || !listing;
     uploadButton.disabled = !idle || !listing;
+    uploadFolderButton.disabled = !idle || !listing;
     const entries = listing?.entries || [];
     const selectedCount = entries.filter((e) => selectedPaths.has(e.path)).length;
     selectAllLabel.hidden = entries.length === 0;
@@ -533,47 +547,166 @@ export function renderFilePanel({ content, showToast }) {
     }
   };
 
-  function uploadFile(file, destinationPath, onProgress) {
-    return new Promise((resolve, reject) => {
-      if (abort.signal.aborted) {
-        reject(Object.assign(new Error(t('files.cancelled')), { name: 'AbortError' }));
+  const MAX_UPLOAD_CONCURRENCY = 2;
+  let uploadJobs = [];
+  let uploadActive = 0;
+  let uploadJobSeq = 0;
+
+  function renderUploadQueue() {
+    uploadQueue.replaceChildren();
+    uploadQueue.hidden = uploadJobs.length === 0;
+    for (const job of uploadJobs) {
+      const row = el('div', null, 'fbQRow' + (job.status === 'error' ? ' error' : '') + (job.status === 'done' ? ' done' : ''));
+      const top = el('div', null, 'fbQTop');
+      const name = el('span', job.relPath || job.name, 'fbQName');
+      name.title = job.relPath || job.name;
+      const pct = job.total > 0 ? Math.min(100, Math.round((job.loaded / job.total) * 100)) : (job.status === 'done' ? 100 : 0);
+      const labelText = job.status === 'error' ? (job.error || t('files.uploadFailed'))
+        : job.status === 'cancelled' ? t('files.cancelled')
+        : job.status === 'done' ? t('files.uploaded')
+        : `${pct}%`;
+      const label = el('span', labelText, 'fbQPct');
+      const action = makeButton(job.status === 'error' ? t('files.dismiss') : t('files.cancel'), 'fbQBtn');
+      if (job.status === 'queued' || job.status === 'uploading') {
+        action.onclick = () => {
+          if (job.status === 'queued') {
+            job.status = 'cancelled';
+            renderUploadQueue();
+            finishUploadsIfDrained();
+          } else if (job.status === 'uploading') {
+            job.cancelRequested = true;
+            try { job.xhr?.abort(); } catch {}
+          }
+        };
+      } else {
+        action.onclick = () => {
+          uploadJobs = uploadJobs.filter((j) => j !== job);
+          renderUploadQueue();
+          if (uploadJobs.length === 0) setStatus('');
+        };
+      }
+      top.append(name, label, action);
+      const bar = el('div', null, 'fbQBar');
+      const fill = el('span', null, 'fbQFill');
+      fill.style.width = `${job.status === 'done' ? 100 : pct}%`;
+      bar.append(fill);
+      row.append(top, bar);
+      uploadQueue.append(row);
+    }
+  }
+
+  function isUploading() {
+    return uploadJobs.some((job) => job.status === 'queued' || job.status === 'uploading');
+  }
+
+  function finishUploadsIfDrained() {
+    if (disposed || uploadActive > 0 || isUploading()) return;
+    uploading = false;
+    const doneCount = uploadJobs.filter((job) => job.status === 'done').length;
+    const failed = uploadJobs.filter((job) => job.status === 'error');
+    uploadJobs = failed;
+    renderUploadQueue();
+    syncButtons();
+    if (doneCount > 0) {
+      showToast?.(t('files.uploadedCount', { count: doneCount }), 2500);
+      void loadList(currentPath);
+    }
+    if (failed.length > 0) {
+      const message = t('files.someUploadsFailed', { count: failed.length });
+      setStatus(message, true);
+      showToast?.(message, 4000);
+    }
+  }
+
+  function runUploadJob(job) {
+    return new Promise((resolve) => {
+      if (job.status === 'cancelled' || abort.signal.aborted) {
+        job.status = 'cancelled';
+        resolve();
         return;
       }
       const xhr = new XMLHttpRequest();
-      const onAbort = () => xhr.abort();
-      abort.signal.addEventListener('abort', onAbort, { once: true });
-      const cleanup = () => abort.signal.removeEventListener('abort', onAbort);
+      job.xhr = xhr;
+      const cleanup = () => { job.xhr = null; };
       xhr.open('POST', '/api/files/upload');
-      xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
+      xhr.setRequestHeader('X-Filename', encodeURIComponent(job.file.name));
       xhr.setRequestHeader('X-Destination', 'browse');
-      xhr.setRequestHeader('X-Destination-Path', encodeURIComponent(destinationPath));
+      xhr.setRequestHeader('X-Destination-Path', encodeURIComponent(job.destPath));
+      if (job.relPath) xhr.setRequestHeader('X-Relative-Path', encodeURIComponent(job.relPath));
       xhr.upload.onprogress = (event) => {
-        if (event.lengthComputable) onProgress?.(event.loaded, event.total);
+        if (!event.lengthComputable) return;
+        job.loaded = event.loaded;
+        job.total = event.total || job.file.size;
+        renderUploadQueue();
       };
+      const done = () => { cleanup(); resolve(); };
       xhr.onload = () => {
-        cleanup();
         let data = null;
         try { data = JSON.parse(xhr.responseText || '{}'); } catch {}
         if (xhr.status >= 200 && xhr.status < 300) {
-          resolve(data || {});
+          job.status = 'done';
+          job.loaded = job.total = job.file.size;
         } else {
+          job.status = 'error';
           let message = t('files.uploadFailed');
           try {
             if (data?.error) message = localizeError(data.error, data.code, xhr.status);
           } catch {}
-          reject(new Error(message));
+          job.error = message;
         }
+        done();
       };
       xhr.onerror = () => {
-        cleanup();
-        reject(new Error(t('files.networkError')));
+        if (job.cancelRequested) job.status = 'cancelled';
+        else { job.status = 'error'; job.error = t('files.networkError'); }
+        done();
       };
       xhr.onabort = () => {
-        cleanup();
-        reject(Object.assign(new Error(t('files.cancelled')), { name: 'AbortError' }));
+        job.status = 'cancelled';
+        done();
       };
-      xhr.send(file);
+      xhr.send(job.file);
     });
+  }
+
+  function pumpUploads() {
+    if (disposed) return;
+    while (uploadActive < MAX_UPLOAD_CONCURRENCY) {
+      const job = uploadJobs.find((j) => j.status === 'queued');
+      if (!job) break;
+      job.status = 'uploading';
+      uploadActive++;
+      runUploadJob(job).finally(() => {
+        uploadActive--;
+        if (disposed) return;
+        renderUploadQueue();
+        pumpUploads();
+        finishUploadsIfDrained();
+      });
+    }
+    renderUploadQueue();
+  }
+
+  function enqueueUploads(files, useRelativePath) {
+    if (!files.length || busy || isUploading() || disposed) return;
+    const destPath = currentPath;
+    uploadJobs = files.map((file) => ({
+      id: ++uploadJobSeq,
+      file,
+      name: file.name,
+      relPath: useRelativePath ? (file.webkitRelativePath || file.name) : '',
+      destPath,
+      loaded: 0,
+      total: file.size,
+      status: 'queued',
+      error: '',
+      xhr: null,
+      cancelRequested: false,
+    }));
+    uploading = true;
+    syncButtons();
+    renderUploadQueue();
+    pumpUploads();
   }
 
   uploadButton.onclick = () => {
@@ -581,36 +714,21 @@ export function renderFilePanel({ content, showToast }) {
     fileInput.click();
   };
 
-  fileInput.onchange = async () => {
+  uploadFolderButton.onclick = () => {
+    if (busy || uploading || !listing) return;
+    folderInput.click();
+  };
+
+  fileInput.onchange = () => {
     const files = [...(fileInput.files || [])];
     fileInput.value = '';
-    if (!files.length || busy || uploading || disposed) return;
-    const destinationPath = currentPath;
-    uploading = true;
-    syncButtons();
-    let uploaded = 0;
-    try {
-      for (const file of files) {
-        if (disposed) return;
-        await uploadFile(file, destinationPath, (loaded, total) => {
-          const pct = total > 0 ? Math.round((loaded / total) * 100) : 0;
-          setStatus(t('files.uploading', { name: file.name, pct }));
-        });
-        uploaded++;
-      }
-    } catch (err) {
-      if (!disposed && err?.name !== 'AbortError') {
-        const message = describeError(err);
-        setStatus(message, true);
-        showToast?.(message, 4000);
-      }
-    } finally {
-      uploading = false;
-      if (!disposed) {
-        if (uploaded > 0) showToast?.(t('files.uploadedCount', { count: uploaded }), 2500);
-        await loadList(destinationPath);
-      }
-    }
+    enqueueUploads(files, false);
+  };
+
+  folderInput.onchange = () => {
+    const files = [...(folderInput.files || [])];
+    folderInput.value = '';
+    enqueueUploads(files, true);
   };
 
   upButton.onclick = () => {
@@ -630,7 +748,13 @@ export function renderFilePanel({ content, showToast }) {
     if (disposed) return;
     disposed = true;
     abort.abort();
+    for (const job of uploadJobs) {
+      job.cancelRequested = true;
+      try { job.xhr?.abort(); } catch {}
+    }
+    uploadJobs = [];
     fileInput.value = '';
+    folderInput.value = '';
   }
 
   syncButtons();

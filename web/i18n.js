@@ -1,4 +1,4 @@
-export const I18N_VERSION = '03e970afa285';
+export const I18N_VERSION = '5f3f81eb6f3b';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -211,6 +211,11 @@ const EN_DICT = {
   "files.copiedCount": "Copied {count} item(s).",
   "files.movedCount": "Moved {count} item(s).",
   "files.working": "Working\u2026",
+  "files.uploadFolder": "Upload folder",
+  "files.uploaded": "Done",
+  "files.cancel": "Cancel",
+  "files.dismiss": "Dismiss",
+  "files.someUploadsFailed": "{count} upload(s) failed.",
 };
 
 const packs = Object.create(null);

@@ -191,5 +191,10 @@
   "files.copiedToClipboard": "已准备粘贴 {count} 项。",
   "files.copiedCount": "已复制 {count} 项。",
   "files.movedCount": "已移动 {count} 项。",
-  "files.working": "处理中…"
+  "files.working": "处理中…",
+  "files.uploadFolder": "上传文件夹",
+  "files.uploaded": "完成",
+  "files.cancel": "取消",
+  "files.dismiss": "关闭",
+  "files.someUploadsFailed": "{count} 个文件上传失败。"
 }

@@ -2146,6 +2146,86 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
 .fbStatus[hidden] {
   display: none;
 }
+.fbQueue {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.fbQueue[hidden] {
+  display: none;
+}
+.fbQRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.fbQTop {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+}
+.fbQName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.fbQPct {
+  flex: none;
+  font-size: 11px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fbQRow.error .fbQPct {
+  color: #fca5a5;
+}
+.fbQBtn {
+  flex: none;
+  border: 0 !important;
+  background: transparent !important;
+  min-height: 0 !important;
+  padding: 2px 5px !important;
+  font-size: 11px;
+  color: var(--accent) !important;
+  border-radius: 5px;
+}
+.fbQBtn:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+}
+.fbQBar {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.fbQFill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: inherit;
+  transition: width 0.12s linear;
+}
+.fbQRow.done .fbQFill {
+  background: #4ade80;
+}
+.fbQRow.error .fbQFill {
+  background: #f87171;
+}
 .fbList {
   display: flex;
   flex-direction: column;
