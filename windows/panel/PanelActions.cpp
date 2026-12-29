@@ -422,8 +422,13 @@ void connectPeer(size_t i) {
         if (!peers[i].terminalCapable) return;
         const std::wstring host = peers[i].dns.empty() ? peers[i].name : peers[i].dns;
         if (!host.empty()) {
-            const std::wstring cmd = L"/k ssh " + host;
-            if ((INT_PTR)ShellExecuteW(window, L"open", L"cmd.exe", cmd.c_str(), nullptr, SW_SHOWNORMAL) > 32) {
+            std::wstring cmd = L"/k ssh";
+            if (peers[i].sshPort > 0 && peers[i].sshPort != 22) cmd += L" -p " + std::to_wstring(peers[i].sshPort);
+            if (!peers[i].sshIdentity.empty()) cmd += L" -i \"" + wide(peers[i].sshIdentity) + L"\"";
+            cmd += L" ";
+            if (!peers[i].sshUser.empty()) cmd += wide(peers[i].sshUser) + L"@";
+            cmd += host;
+            if (cmd.size() > 0 && (INT_PTR)ShellExecuteW(window, L"open", L"cmd.exe", cmd.c_str(), nullptr, SW_SHOWNORMAL) > 32) {
                 armCooldown(1500);
                 return;
             }

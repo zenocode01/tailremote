@@ -25,6 +25,8 @@ struct Peer {
     std::string lastSeen;
     bool uiCapable = true;
     bool terminalCapable = true;
+    std::string sshUser, sshIdentity;
+    int sshPort = 0;
     bool operator==(const Peer &) const = default;
 };
 struct DirectAddress {
@@ -263,7 +265,7 @@ inline std::optional<std::vector<Peer>> discover(bool refresh = false) {
         const bool terminalCapable = p.boolean("terminalCapable", true);
         out.push_back({wide(p.str("name", p.str("dns"))), dns, std::move(url), latencyMs, p.str("networkPath"),
                        std::move(dtype), viewing, std::move(idStr), available, canWake, std::move(mac), std::move(lastSeen),
-                       uiCapable, terminalCapable});
+                       uiCapable, terminalCapable, p.str("sshUser"), p.str("sshIdentity"), p.i32("sshPort", 0)});
     });
     return out;
 }

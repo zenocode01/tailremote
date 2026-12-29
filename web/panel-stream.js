@@ -318,8 +318,12 @@ export function renderStreamPanel({
         term.type = 'button';
         term.onclick = () => {
           const host = peer.dns || peer.name;
+          const parts = ['ssh'];
+          if (peer.sshPort && peer.sshPort !== 22) parts.push('-p', String(peer.sshPort));
+          if (peer.sshIdentity) parts.push('-i', '"' + peer.sshIdentity + '"');
+          parts.push(peer.sshUser ? `${peer.sshUser}@${host}` : host);
           closePanel?.();
-          onOpenTerminal?.('ssh ' + host);
+          onOpenTerminal?.(parts.join(' '));
         };
         row.append(term);
       }

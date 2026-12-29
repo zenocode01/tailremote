@@ -253,6 +253,8 @@ struct TailnetPeer {
     bool viewing = false;
     bool uiCapable = true;
     bool terminalCapable = true;
+    std::string sshUser, sshIdentity;
+    int sshPort = 0;
     std::optional<int> latencyMs;
     std::string networkPath;
     std::vector<std::string> ips;

@@ -4,6 +4,7 @@
 #include "mdns/DirectMdns.h"
 #include "DisplayModes.h"
 #include "Firewall.h"
+#include "I18n.h"
 #include "Service.h"
 #include "SettingsStore.h"
 #include "VirtualDisplay.h"
@@ -11,6 +12,9 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
 #include <objbase.h>
 #include <roapi.h>
 #include <thread>
@@ -30,6 +34,107 @@ void replyError(Res& res, std::string_view msg, int status) {
 JsonDoc parseBody(const std::string& text) {
     return JsonDoc::parse(text);
 }
+struct SshConfigMatch {
+    std::string hostName, user, identity;
+    int port = 0;
+};
+
+std::string lowerAscii(std::string s) {
+    for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+std::vector<SshConfigMatch> loadSshConfig() {
+    std::vector<SshConfigMatch> out;
+    wchar_t profile[MAX_PATH]{};
+    if (GetEnvironmentVariableW(L"USERPROFILE", profile, ARRAYSIZE(profile)) == 0) return out;
+    const std::string profileUtf8 = i18n::toUtf8(profile);
+    const std::wstring path = std::wstring(profile) + L"\\.ssh\\config";
+    std::ifstream in(path);
+    if (!in) return out;
+    SshConfigMatch cur;
+    bool inHost = false, anyOption = false;
+    auto flush = [&] {
+        if (inHost && (anyOption || !cur.hostName.empty())) out.push_back(cur);
+        cur = {};
+        anyOption = false;
+    };
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t first = line.find_first_not_of(" \t");
+        if (first == std::string::npos || line[first] == '#') continue;
+        std::string lowered = lowerAscii(line.substr(first));
+        const bool isHost = lowered.rfind("host ", 0) == 0 || lowered.rfind("host\t", 0) == 0;
+        if (isHost) {
+            flush();
+            const std::string rest = line.substr(first + 4);
+            std::istringstream ss(rest);
+            std::string alias;
+            bool wildcardOnly = true;
+            while (ss >> alias) {
+                if (alias.find('*') == std::string::npos && alias.find('?') == std::string::npos && !alias.empty()) {
+                    cur.hostName = alias;
+                    wildcardOnly = false;
+                    break;
+                }
+            }
+            inHost = !wildcardOnly;
+            continue;
+        }
+        if (!inHost) continue;
+        std::istringstream ss(line.substr(first));
+        std::string key, val;
+        ss >> key;
+        std::getline(ss, val);
+        const size_t vstart = val.find_first_not_of(" \t");
+        if (vstart == std::string::npos) continue;
+        val = val.substr(vstart);
+        if (!val.empty() && val.back() == '\r') val.pop_back();
+        const std::string k = lowerAscii(key);
+        if (k == "hostname") { cur.hostName = val; anyOption = true; }
+        else if (k == "user") { cur.user = val; anyOption = true; }
+        else if (k == "port") { cur.port = std::atoi(val.c_str()); anyOption = true; }
+        else if (k == "identityfile" && cur.identity.empty()) {
+            std::string id = val;
+            if (id.rfind("~/", 0) == 0 || id.rfind("~\\", 0) == 0) {
+                id = profileUtf8 + "\\" + id.substr(2);
+            }
+            for (auto& c : id) if (c == '/') c = '\\';
+            cur.identity = std::move(id);
+            anyOption = true;
+        }
+    }
+    flush();
+    return out;
+}
+
+void applySshConfig(std::vector<TailnetPeer>& peers) {
+    const auto cfg = loadSshConfig();
+    for (auto& p : peers) {
+        if (!p.online) continue;
+        const std::string os = lowerAscii(p.os);
+        if (os == "android" || os == "ios") continue;
+        const std::string dns = lowerAscii(p.dns);
+        for (const auto& c : cfg) {
+            const std::string ch = lowerAscii(c.hostName);
+            bool match = !dns.empty() && !ch.empty() && ch == dns;
+            if (!match) {
+                for (const auto& ip : p.ips) {
+                    if (lowerAscii(ip) == ch) { match = true; break; }
+                }
+            }
+            if (!match) continue;
+            p.sshUser = c.user;
+            p.sshIdentity = c.identity;
+            p.sshPort = c.port;
+            break;
+        }
+        if (p.sshUser.empty() && os == "linux") p.sshUser = "ubuntu";
+        p.terminalCapable = !p.sshUser.empty();
+    }
+}
+
 void registerPeersRoute(http::Server& server, HostState& state, std::function<void()> onLocalRequest) {
     server.Get("/api/peers", [&state, onLocalRequest = std::move(onLocalRequest)](const Req& r, Res& res) {
         if (onLocalRequest && state.local && state.local(r)) onLocalRequest();
@@ -55,6 +160,9 @@ void registerPeersRoute(http::Server& server, HostState& state, std::function<vo
                    .set("available", p.available)
                    .set("uiCapable", p.uiCapable)
                    .set("terminalCapable", p.terminalCapable)
+                   .set("sshUser", p.sshUser)
+                   .set("sshPort", p.sshPort)
+                   .set("sshIdentity", p.sshIdentity)
                    .set("canWake", !p.lan.empty())
                    .set("viewing", p.viewing);
                 if (!p.lan.empty()) {
@@ -91,9 +199,9 @@ void registerPeersRoute(http::Server& server, HostState& state, std::function<vo
                 if (!found) {
                     p.uiCapable = false;
                     p.viewing = false;
-                    p.terminalCapable = p.online && p.os != "android" && p.os != "ios";
                 }
             }
+            applySshConfig(merged);
             return writePeers(merged, true);
         }
         writePeers(state.peerCache.get(peers, refresh), true);
