@@ -3,6 +3,7 @@
 #include "I18n.h"
 #include "Service.h"
 #include "WinFs.h"
+#include "files/FileBrowser.h"
 #include <objbase.h>
 #include <algorithm>
 #include <cctype>
@@ -480,7 +481,10 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
         for (auto& c : entryType) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         std::string destination = r.get_header_value("X-Destination");
         for (auto& c : destination) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        if (destination != "desktop" && destination != "clipboard" && destination != "folder") destination = "downloads";
+        if (destination != "desktop" && destination != "clipboard" && destination != "folder" &&
+            destination != "browse") {
+            destination = "downloads";
+        }
         std::string destinationPath = r.get_header_value("X-Destination-Path");
         Transfer::UploadFile upload;
         std::string uploadErr;
@@ -548,13 +552,29 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
         reply(res, doc);
     });
     srv.Get("/api/files/download", [&](const Req& r, Res& res){
-        auto token = r.get_param_value("token");
-        auto opened = token.empty() ? std::nullopt : transfer.openDownload(token);
-        if (!opened) return replyError(res, "File is no longer available.", 404);
-        if (!res.file(opened->handle, "application/octet-stream"))
+        const std::string token = r.get_param_value("token");
+        std::string name;
+        HANDLE handle = INVALID_HANDLE_VALUE;
+        if (!token.empty()) {
+            auto opened = transfer.openDownload(token);
+            if (!opened) return replyError(res, "File is no longer available.", 404);
+            handle = opened->handle;
+            name = opened->name;
+        } else {
+            const std::string pathParam = r.get_param_value("path");
+            if (pathParam.empty()) return replyError(res, "Missing file path", 400);
+            std::string err;
+            uint64_t size = 0;
+            int status = 500;
+            handle = files::openDownload(pathParam, name, size, &err, &status);
+            if (handle == INVALID_HANDLE_VALUE) {
+                return replyError(res, err.empty() ? "The file is not available." : err, status);
+            }
+        }
+        if (!res.file(handle, "application/octet-stream"))
             return replyError(res, "File is no longer available.", 404);
         std::string ascii, encoded;
-        for (unsigned char c : opened->name) {
+        for (unsigned char c : name) {
             ascii.push_back((c >= 32 && c < 127 && c != '"' && c != '\\') ? static_cast<char>(c) : '_');
             if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
                 c == '-' || c == '_' || c == '.' || c == '~') {
@@ -566,6 +586,8 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             }
         }
         res.set_header("X-Frame-Options", "DENY");
+        res.set_header("Cache-Control", "no-store");
+        res.set_header("X-Content-Type-Options", "nosniff");
         res.set_header("Content-Disposition", "attachment; filename=\"" + ascii + "\"; filename*=UTF-8''" + encoded);
     });
     srv.Get("/api/sessions/{session}/stats", sessionRoute);
@@ -573,5 +595,6 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
     srv.Post("/api/sessions/{session}/stream", sessionRoute);
     srv.Post("/api/sessions/{session}/display", sessionRoute);
     srv.Delete("/api/sessions/{session}", sessionRoute);
+    registerFileRoutes(srv);
 }
 } // namespace tv::host_detail

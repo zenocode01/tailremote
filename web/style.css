@@ -2014,6 +2014,215 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
 #viewer.booting #connectionTitle {
   visibility: hidden;
 }
+#panel[data-kind='files'] {
+  width: min(640px, calc(100% - 24px));
+  padding: 14px;
+}
+.fb {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.fbBar,
+.fbActions,
+.fbChips,
+.fbCrumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.fbBar button,
+.fbActions button,
+.fbChips button,
+.fbCrumbs button {
+  white-space: nowrap;
+}
+.fbBtn,
+.fbAction {
+  font-size: 12.5px;
+  min-height: 0 !important;
+  padding: 5px 10px !important;
+  border-radius: 8px;
+}
+.fbAction.danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.18) !important;
+  border-color: rgba(239, 68, 68, 0.34) !important;
+  color: #fca5a5 !important;
+}
+.fbChips {
+  gap: 4px;
+}
+.fbChips[hidden] {
+  display: none;
+}
+.fbChip {
+  min-height: 0 !important;
+  padding: 4px 9px !important;
+  border-radius: 999px !important;
+  font-size: 11.5px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fbChip.active {
+  background: var(--accent-soft) !important;
+  border-color: rgba(96, 165, 250, 0.45) !important;
+  color: var(--accent-ink) !important;
+}
+.fbCrumbs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+}
+.fbCrumb {
+  flex: none;
+  border: 0 !important;
+  background: transparent !important;
+  min-height: 0 !important;
+  padding: 3px 6px !important;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--faint) !important;
+}
+.fbCrumb:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: var(--ink) !important;
+}
+.fbCrumb:disabled {
+  color: var(--ink) !important;
+  font-weight: 600;
+  opacity: 1;
+}
+.fbSep {
+  color: var(--faint);
+  font-size: 12px;
+  user-select: none;
+}
+.fbActions {
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+  margin: 0;
+}
+.fbStatus {
+  font-size: 12px;
+  color: var(--faint);
+  margin: 0;
+  min-height: 1.2em;
+  overflow-wrap: anywhere;
+}
+.fbStatus.error {
+  color: #fca5a5;
+}
+.fbStatus[hidden] {
+  display: none;
+}
+.fbList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  max-height: min(48dvh, 420px);
+  min-height: 120px;
+  margin: 0 -4px;
+  padding: 0 4px;
+  overscroll-behavior: contain;
+}
+.fbRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  border-radius: 8px;
+  padding: 1px 2px;
+}
+.fbRow:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.fbRowMain {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--ink) !important;
+  min-height: 0 !important;
+  padding: 6px 6px !important;
+  border-radius: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.fbRowOps {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  flex: none;
+}
+.fbRowAction {
+  width: 26px !important;
+  height: 26px !important;
+}
+.fbRowAction:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.fbRow.is-hidden .fbName,
+.fbRow.is-hidden .fbRowIcon {
+  opacity: 0.45;
+}
+.fbRowIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--faint);
+}
+.fbRow.dir .fbRowIcon {
+  color: #93c5fd;
+}
+.fbIcon {
+  display: block;
+  flex: none;
+}
+.fbName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.fbMeta {
+  font-size: 11px;
+  color: var(--faint);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.fbEmpty,
+.fbNote {
+  font-size: 12.5px;
+  color: var(--faint);
+  padding: 10px 4px;
+  text-align: center;
+}
+.fbFileInput {
+  display: none;
+}
+@media (max-width: 520px) {
+  .fbMeta {
+    max-width: 104px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .fbActions button {
+    flex: 1 1 auto;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

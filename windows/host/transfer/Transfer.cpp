@@ -2,6 +2,7 @@
 #include "TransferInternal.h"
 #include "I18n.h"
 #include "WinFs.h"
+#include "files/FileBrowser.h"
 #include <objbase.h>
 #include <shlobj.h>
 #include <wtsapi32.h>
@@ -560,7 +561,7 @@ bool Transfer::createUploadEntry(bool isDirectory, const std::string& rawFilenam
     }
 
     std::wstring baseDir;
-    if (destination == "folder") {
+    if (destination == "browse" || destination == "folder") {
         // Validation runs after SessionUserImpersonation below.
     } else if (destination == "desktop") {
         if (!knownFolder(FOLDERID_Desktop, baseDir, err)) {
@@ -586,7 +587,18 @@ bool Transfer::createUploadEntry(bool isDirectory, const std::string& rawFilenam
         return false;
     }
     std::wstring acquiredLeaseKey;
-    if (destination == "folder") {
+    if (destination == "browse") {
+        const std::string decoded = transfer_path::percentDecodeLenient(rawDestinationPath);
+        std::wstring normalized;
+        std::string pathErr;
+        if (decoded.empty() || decoded.size() > files::kMaxPathBytes ||
+            !files::normalizeLocalPath(decoded, normalized, &pathErr) ||
+            !canonicalizeRealDirectory(normalized, baseDir)) {
+            if (httpStatus) *httpStatus = 400;
+            if (err) *err = pathErr.empty() ? "Invalid destination folder." : pathErr;
+            return false;
+        }
+    } else if (destination == "folder") {
         if (!validateFolderDestination(rawDestinationPath, baseDir, err, httpStatus,
                                        /*acquireLease=*/!isDirectory, &acquiredLeaseKey)) {
             return false;

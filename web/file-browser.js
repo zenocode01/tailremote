@@ -1,0 +1,478 @@
+import { api } from './api.js';
+import { localizeError, t } from './i18n.js';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function el(tag, text, css) {
+  const node = document.createElement(tag);
+  if (text !== undefined && text !== null) node.textContent = text;
+  if (css) node.className = css;
+  return node;
+}
+
+function makeButton(text, css = '') {
+  const button = el('button', text, css);
+  button.type = 'button';
+  return button;
+}
+
+function svgIcon(d, size = 15) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.5');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', d);
+  svg.append(path);
+  return svg;
+}
+
+const FOLDER_PATH = 'M1.75 4.25c0-.55.45-1 1-1h3.1l1.4 1.5h5.9c.55 0 1 .45 1 1v6c0 .55-.45 1-1 1h-10.4c-.55 0-1-.45-1-1v-7.5Z';
+const FILE_PATH = 'M3.5 1.75h5.25l3.75 3.75v8.75h-9V1.75Z M8.5 1.75v4h4';
+const DOWNLOAD_PATH = 'M8 2.25v7.5m0 0L5.25 7M8 9.75 10.75 7M3 13.5h10';
+const RENAME_PATH = 'M10.75 2.5 13.5 5.25 5.5 13.25 2.5 13.5l.25-3 8-8Z';
+const DELETE_PATH = 'M3 4.5h10M6.25 4.5V2.75h3.5V4.5M4.5 4.5l.6 8.75h5.8l.6-8.75M6.75 7v3.75M9.25 7v3.75';
+
+function rowIcon(isDir) {
+  const svg = svgIcon(isDir ? FOLDER_PATH : FILE_PATH, 15);
+  svg.classList.add('fbIcon');
+  return svg;
+}
+
+function actionButton(kind, label, entry, danger = false) {
+  const button = makeButton('', 'rowIconBtn fbRowAction' + (danger ? ' danger' : ''));
+  const paths = { download: DOWNLOAD_PATH, rename: RENAME_PATH, delete: DELETE_PATH };
+  button.append(svgIcon(paths[kind], 13));
+  button.title = label;
+  button.setAttribute('aria-label', label + ': ' + entry.name);
+  return button;
+}
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  let value = bytes;
+  let unit = 'B';
+  for (const next of ['KB', 'MB', 'GB', 'TB']) {
+    if (value < 1024) break;
+    value /= 1024;
+    unit = next;
+  }
+  const digits = value >= 100 ? 0 : value >= 10 ? 1 : 2;
+  return `${value.toFixed(digits)} ${unit}`;
+}
+
+function formatDate(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return '';
+  const date = new Date(ms);
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+    }).format(date);
+  } catch {
+    return date.toLocaleString();
+  }
+}
+
+function splitPath(path) {
+  if (!path) return [];
+  const parts = path.split('\\').filter(Boolean);
+  const crumbs = [];
+  let current = '';
+  for (let i = 0; i < parts.length; i++) {
+    if (i === 0) current = parts[i] + '\\';
+    else current = current.endsWith('\\') ? current + parts[i] : current + '\\' + parts[i];
+    crumbs.push({ name: parts[i], path: current });
+  }
+  return crumbs;
+}
+
+export function renderFilePanel({ content, showToast }) {
+  let disposed = false;
+  let loadSeq = 0;
+  let roots = [];
+  let home = '';
+  let listing = null;
+  let currentPath = '';
+  let busy = false;
+  let uploading = false;
+  const rowActions = [];
+  const abort = new AbortController();
+
+  const root = el('div', null, 'fb');
+  const nav = el('div', null, 'fbBar');
+  const upButton = makeButton(t('files.up'), 'fbBtn');
+  const refreshButton = makeButton(t('files.refresh'), 'fbBtn');
+  const homeButton = makeButton(t('files.home'), 'fbBtn');
+  upButton.dataset.fbAction = 'up';
+  refreshButton.dataset.fbAction = 'refresh';
+  homeButton.dataset.fbAction = 'home';
+  nav.append(upButton, refreshButton, homeButton);
+
+  const chips = el('div', null, 'fbChips');
+  const crumbs = el('div', null, 'fbCrumbs');
+  const actions = el('div', null, 'fbActions');
+  const newFolderButton = makeButton(t('files.newFolder'), 'fbAction');
+  const uploadButton = makeButton(t('files.upload'), 'fbAction');
+  newFolderButton.dataset.fbAction = 'mkdir';
+  uploadButton.dataset.fbAction = 'upload';
+  actions.append(newFolderButton, uploadButton);
+
+  const fileInput = el('input');
+  fileInput.type = 'file';
+  fileInput.multiple = true;
+  fileInput.hidden = true;
+  fileInput.className = 'fbFileInput';
+
+  const status = el('div', null, 'fbStatus');
+  status.setAttribute('role', 'status');
+  status.hidden = true;
+
+  const list = el('div', null, 'fbList');
+  root.append(nav, chips, crumbs, actions, fileInput, status, list);
+  content.append(root);
+
+  function setStatus(message, isError = false) {
+    status.textContent = message || '';
+    status.classList.toggle('error', Boolean(isError));
+    status.hidden = !message;
+  }
+
+  function syncButtons() {
+    const idle = !busy && !uploading;
+    upButton.disabled = !idle || !listing?.parent;
+    refreshButton.disabled = !idle;
+    homeButton.disabled = !idle || !home || currentPath.toLowerCase() === home.toLowerCase();
+    newFolderButton.disabled = !idle || !listing;
+    uploadButton.disabled = !idle || !listing;
+    for (const button of rowActions) button.disabled = !idle;
+  }
+
+  function renderRoots() {
+    chips.replaceChildren();
+    for (const drive of roots) {
+      const label = drive.label ? `${drive.name} ${drive.label}` : drive.name;
+      const chip = makeButton(label, 'fbChip');
+      chip.title = drive.path;
+      if (currentPath.toLowerCase().startsWith(String(drive.path || '').toLowerCase())) {
+        chip.classList.add('active');
+      }
+      chip.onclick = () => {
+        if (!busy && !uploading) loadList(drive.path);
+      };
+      chips.append(chip);
+    }
+    chips.hidden = roots.length === 0;
+  }
+
+  function renderCrumbs() {
+    crumbs.replaceChildren();
+    const parts = splitPath(currentPath);
+    parts.forEach((part, index) => {
+      if (index > 0) crumbs.append(el('span', '\\', 'fbSep'));
+      const crumb = makeButton(part.name, 'fbCrumb');
+      crumb.title = part.path;
+      if (index === parts.length - 1) {
+        crumb.disabled = true;
+        crumb.setAttribute('aria-current', 'true');
+      } else {
+        crumb.onclick = () => {
+          if (!busy && !uploading) loadList(part.path);
+        };
+      }
+      crumbs.append(crumb);
+    });
+  }
+
+  function downloadEntry(entry) {
+    if (!entry || entry.dir) return;
+    const link = document.createElement('a');
+    link.href = '/api/files/download?path=' + encodeURIComponent(entry.path);
+    link.download = entry.name;
+    link.rel = 'noopener';
+    link.style.display = 'none';
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }
+
+  function describeError(err) {
+    return err?.message || t('files.requestFailed');
+  }
+
+  async function renameEntry(entry) {
+    if (busy || uploading || !entry) return;
+    const raw = window.prompt(t('files.promptRename'), entry.name);
+    if (raw === null) return;
+    const name = raw.trim();
+    if (!name || name === entry.name) return;
+    busy = true;
+    syncButtons();
+    try {
+      await api('/api/files/rename', 'POST', { path: entry.path, name });
+      setStatus('');
+      busy = false;
+      await loadList(currentPath);
+      if (!disposed) showToast?.(t('files.renamed'), 2500);
+    } catch (err) {
+      busy = false;
+      setStatus(describeError(err), true);
+      syncButtons();
+    }
+  }
+
+  async function deleteEntry(entry) {
+    if (busy || uploading || !entry) return;
+    if (!window.confirm(t('files.confirmDelete', { name: entry.name }))) return;
+    busy = true;
+    syncButtons();
+    try {
+      await api('/api/files/delete', 'POST', { paths: [entry.path] });
+      setStatus('');
+      busy = false;
+      await loadList(currentPath);
+      if (!disposed) showToast?.(t('files.deleted'), 2500);
+    } catch (err) {
+      busy = false;
+      setStatus(describeError(err), true);
+      syncButtons();
+    }
+  }
+
+  function renderList() {
+    list.replaceChildren();
+    rowActions.length = 0;
+    if (!listing) return;
+    if (listing.entries.length === 0) {
+      list.append(el('div', t('files.empty'), 'fbEmpty'));
+      return;
+    }
+    for (const entry of listing.entries) {
+      const row = el('div', null, 'fbRow' + (entry.dir ? ' dir' : ' file') + (entry.hidden ? ' is-hidden' : ''));
+      row.title = entry.path;
+      const main = makeButton('', 'fbRowMain');
+      const iconWrap = el('span', null, 'fbRowIcon');
+      iconWrap.append(rowIcon(Boolean(entry.dir)));
+      const name = el('span', entry.name, 'fbName');
+      const metaParts = [];
+      if (!entry.dir) metaParts.push(formatBytes(entry.size));
+      const dateText = formatDate(entry.mtime);
+      if (dateText) metaParts.push(dateText);
+      const meta = el('span', metaParts.join(' \u00b7 '), 'fbMeta');
+      main.append(iconWrap, name, meta);
+      main.onclick = () => {
+        if (busy || uploading) return;
+        if (entry.dir) loadList(entry.path);
+        else downloadEntry(entry);
+      };
+
+      const rowOps = el('span', null, 'fbRowOps');
+      const buttons = [];
+      if (!entry.dir) {
+        const download = actionButton('download', t('files.download'), entry);
+        download.dataset.fbAction = 'download';
+        download.onclick = () => { if (!busy && !uploading) downloadEntry(entry); };
+        buttons.push(download);
+      }
+      const rename = actionButton('rename', t('files.rename'), entry);
+      rename.dataset.fbAction = 'rename';
+      rename.onclick = () => renameEntry(entry);
+      const remove = actionButton('delete', t('files.delete'), entry, true);
+      remove.dataset.fbAction = 'delete';
+      remove.onclick = () => deleteEntry(entry);
+      buttons.push(rename, remove);
+      rowOps.append(...buttons);
+      rowActions.push(...buttons);
+      row.append(main, rowOps);
+      list.append(row);
+    }
+    if (listing.truncated) list.append(el('div', t('files.truncated'), 'fbNote'));
+    syncButtons();
+  }
+
+  async function loadList(path) {
+    if (disposed) return;
+    const seq = ++loadSeq;
+    busy = true;
+    setStatus(t('files.loading'));
+    syncButtons();
+    try {
+      const query = path ? `?path=${encodeURIComponent(path)}` : '';
+      const data = await api('/api/files/list' + query, 'GET', undefined, { signal: abort.signal });
+      if (disposed || seq !== loadSeq) return;
+      listing = {
+        path: data.path || '',
+        parent: data.parent || '',
+        entries: Array.isArray(data.entries) ? data.entries : [],
+        truncated: Boolean(data.truncated),
+      };
+      currentPath = listing.path;
+      setStatus('');
+      renderRoots();
+      renderCrumbs();
+      renderList();
+    } catch (err) {
+      if (disposed || seq !== loadSeq || err?.name === 'AbortError') return;
+      listing = null;
+      currentPath = path || '';
+      setStatus(err?.message || t('files.requestFailed'), true);
+      renderRoots();
+      renderCrumbs();
+      renderList();
+    } finally {
+      if (!disposed && seq === loadSeq) {
+        busy = false;
+        syncButtons();
+      }
+    }
+  }
+
+  async function init() {
+    busy = true;
+    setStatus(t('files.loading'));
+    syncButtons();
+    try {
+      const data = await api('/api/files/roots', 'GET', undefined, { signal: abort.signal });
+      if (disposed) return;
+      roots = Array.isArray(data.drives) ? data.drives : [];
+      home = data.home || '';
+      renderRoots();
+    } catch (err) {
+      if (disposed || err?.name === 'AbortError') return;
+      roots = [];
+      home = '';
+      renderRoots();
+    }
+    await loadList(home || roots[0]?.path || '');
+  }
+
+  newFolderButton.onclick = async () => {
+    if (busy || uploading || !listing) return;
+    const raw = window.prompt(t('files.promptNewFolder'));
+    if (raw === null) return;
+    const name = raw.trim();
+    if (!name) return;
+    busy = true;
+    syncButtons();
+    try {
+      await api('/api/files/mkdir', 'POST', { path: currentPath, name });
+      setStatus('');
+      busy = false;
+      await loadList(currentPath);
+    } catch (err) {
+      busy = false;
+      setStatus(describeError(err), true);
+      syncButtons();
+    }
+  };
+
+  function uploadFile(file, destinationPath, onProgress) {
+    return new Promise((resolve, reject) => {
+      if (abort.signal.aborted) {
+        reject(Object.assign(new Error(t('files.cancelled')), { name: 'AbortError' }));
+        return;
+      }
+      const xhr = new XMLHttpRequest();
+      const onAbort = () => xhr.abort();
+      abort.signal.addEventListener('abort', onAbort, { once: true });
+      const cleanup = () => abort.signal.removeEventListener('abort', onAbort);
+      xhr.open('POST', '/api/files/upload');
+      xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
+      xhr.setRequestHeader('X-Destination', 'browse');
+      xhr.setRequestHeader('X-Destination-Path', encodeURIComponent(destinationPath));
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) onProgress?.(event.loaded, event.total);
+      };
+      xhr.onload = () => {
+        cleanup();
+        let data = null;
+        try { data = JSON.parse(xhr.responseText || '{}'); } catch {}
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(data || {});
+        } else {
+          let message = t('files.uploadFailed');
+          try {
+            if (data?.error) message = localizeError(data.error, data.code, xhr.status);
+          } catch {}
+          reject(new Error(message));
+        }
+      };
+      xhr.onerror = () => {
+        cleanup();
+        reject(new Error(t('files.networkError')));
+      };
+      xhr.onabort = () => {
+        cleanup();
+        reject(Object.assign(new Error(t('files.cancelled')), { name: 'AbortError' }));
+      };
+      xhr.send(file);
+    });
+  }
+
+  uploadButton.onclick = () => {
+    if (busy || uploading || !listing) return;
+    fileInput.click();
+  };
+
+  fileInput.onchange = async () => {
+    const files = [...(fileInput.files || [])];
+    fileInput.value = '';
+    if (!files.length || busy || uploading || disposed) return;
+    const destinationPath = currentPath;
+    uploading = true;
+    syncButtons();
+    let uploaded = 0;
+    try {
+      for (const file of files) {
+        if (disposed) return;
+        await uploadFile(file, destinationPath, (loaded, total) => {
+          const pct = total > 0 ? Math.round((loaded / total) * 100) : 0;
+          setStatus(t('files.uploading', { name: file.name, pct }));
+        });
+        uploaded++;
+      }
+    } catch (err) {
+      if (!disposed && err?.name !== 'AbortError') {
+        const message = describeError(err);
+        setStatus(message, true);
+        showToast?.(message, 4000);
+      }
+    } finally {
+      uploading = false;
+      if (!disposed) {
+        if (uploaded > 0) showToast?.(t('files.uploadedCount', { count: uploaded }), 2500);
+        await loadList(destinationPath);
+      }
+    }
+  };
+
+  upButton.onclick = () => {
+    if (busy || uploading || !listing?.parent) return;
+    loadList(listing.parent);
+  };
+  refreshButton.onclick = () => {
+    if (busy || uploading) return;
+    loadList(currentPath);
+  };
+  homeButton.onclick = () => {
+    if (busy || uploading || !home) return;
+    loadList(home);
+  };
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    abort.abort();
+    fileInput.value = '';
+  }
+
+  syncButtons();
+  void init();
+  return { dispose };
+}

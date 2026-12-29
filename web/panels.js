@@ -1,5 +1,6 @@
 import { api } from './api.js';
 import { displayModeControls, getDisplayModeVersion, resolveOfferMaxSize, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
+import { renderFilePanel } from './file-browser.js';
 import { localizeError, onLanguageChange, t } from './i18n.js';
 import { el, formatNetworkPath, renderStreamPanel, segmentedField } from './panel-stream.js';
 
@@ -67,6 +68,7 @@ export function installPanels({
   const content = $('panelContent');
   let activeTrigger = null;
   let disposeStream = null;
+  let disposeFiles = null;
   let streamUpdates = Promise.resolve();
   let disposeModes = () => {};
   let syncDataSaverUi = null;
@@ -148,6 +150,8 @@ export function installPanels({
     if (activeTrigger) activeTrigger.setAttribute('aria-expanded', 'false');
     disposeStream?.();
     disposeStream = null;
+    disposeFiles?.();
+    disposeFiles = null;
     input.releaseAll();
     disposeModes();
     syncDataSaverUi = null;
@@ -171,6 +175,8 @@ export function installPanels({
     syncOpenDisplayPanel = null;
     disposeStream?.();
     disposeStream = null;
+    disposeFiles?.();
+    disposeFiles = null;
     const trigger = activeTrigger;
     if (activeTrigger) {
       activeTrigger.setAttribute('aria-expanded', 'false');
@@ -484,6 +490,15 @@ export function installPanels({
       session.fps = mode.fps;
     });
   }
+
+  $('filesButton').onclick = () => {
+    if (!openPanel(t('toolbar.files'), $('filesButton'), 'files')) return;
+    const browser = renderFilePanel({
+      content,
+      showToast: (message, ms) => showToast(message, ms),
+    });
+    disposeFiles = browser.dispose;
+  };
 
   $('qualityButton').onclick = () => {
     if (!openPanel(t('toolbar.stream'), $('qualityButton'))) return;

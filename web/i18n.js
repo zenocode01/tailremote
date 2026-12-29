@@ -1,4 +1,4 @@
-export const I18N_VERSION = '6f046e375764';
+export const I18N_VERSION = '689efcb966c3';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -91,6 +91,7 @@ const EN_DICT = {
   "toolbar.unmute": "Unmute remote sound",
   "toolbar.mouse": "Mouse",
   "toolbar.mouseAria": "Toggle mouse buttons",
+  "toolbar.files": "Files",
   "toolbar.keys": "Keys",
   "toolbar.fullscreen": "Full screen",
   "toolbar.exitFullscreen": "Exit full screen",
@@ -175,6 +176,28 @@ const EN_DICT = {
   "update.reconnectingSub": "Reconnecting automatically once the host restarts.",
   "update.completedToast": "Host updated to v{version}",
   "update.failed": "Host update failed.",
+  "files.home": "Home",
+  "files.up": "Up",
+  "files.refresh": "Refresh",
+  "files.loading": "Loading\u2026",
+  "files.empty": "This folder is empty.",
+  "files.truncated": "Only the first 5,000 items are shown.",
+  "files.newFolder": "New folder",
+  "files.upload": "Upload",
+  "files.download": "Download",
+  "files.rename": "Rename",
+  "files.delete": "Delete",
+  "files.promptNewFolder": "New folder name",
+  "files.promptRename": "New name",
+  "files.confirmDelete": "Move \u201c{name}\u201d to the Recycle Bin?",
+  "files.deleted": "Moved to the Recycle Bin.",
+  "files.renamed": "Renamed.",
+  "files.uploading": "Uploading {name} \u2014 {pct}%",
+  "files.uploadedCount": "Uploaded {count} file(s).",
+  "files.uploadFailed": "Upload failed.",
+  "files.networkError": "Network error.",
+  "files.cancelled": "Cancelled.",
+  "files.requestFailed": "The host could not complete the request.",
 };
 
 const packs = Object.create(null);
