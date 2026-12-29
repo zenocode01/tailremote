@@ -418,6 +418,19 @@ void connectPeer(size_t i) {
             SetTimer(window, 9, UINT(nextExpiry - cur + 50), nullptr);
         invalidateControl(FirstPeer + int(i));
     };
+    if (!peers[i].uiCapable) {
+        const std::wstring host = peers[i].dns.empty() ? peers[i].name : peers[i].dns;
+        if (!host.empty()) {
+            const std::wstring cmd = L"/k ssh " + host;
+            if ((INT_PTR)ShellExecuteW(window, L"open", L"cmd.exe", cmd.c_str(), nullptr, SW_SHOWNORMAL) > 32) {
+                armCooldown(1500);
+                return;
+            }
+            MessageBoxW(window, T(tv::i18n::Key::ErrOpenBrowser).c_str(), T(tv::i18n::Key::AppTitle).c_str(),
+                        MB_ICONWARNING);
+            return;
+        }
+    }
     if (focusExistingPeerWindow(peers[i].name)) {
         armCooldown(600);
         return;
