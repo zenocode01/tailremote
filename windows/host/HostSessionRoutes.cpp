@@ -596,5 +596,6 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
     srv.Post("/api/sessions/{session}/display", sessionRoute);
     srv.Delete("/api/sessions/{session}", sessionRoute);
     registerFileRoutes(srv);
+    registerTerminalRoutes(srv);
 }
 } // namespace tv::host_detail

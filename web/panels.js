@@ -2,6 +2,7 @@ import { api } from './api.js';
 import { displayModeControls, getDisplayModeVersion, resolveOfferMaxSize, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
 import { renderFilePanel } from './file-browser.js';
 import { localizeError, onLanguageChange, t } from './i18n.js';
+import { renderTerminalPanel } from './terminal.js';
 import { el, formatNetworkPath, renderStreamPanel, segmentedField } from './panel-stream.js';
 
 export { formatNetworkPath };
@@ -69,6 +70,7 @@ export function installPanels({
   let activeTrigger = null;
   let disposeStream = null;
   let disposeFiles = null;
+  let disposeTerminal = null;
   let streamUpdates = Promise.resolve();
   let disposeModes = () => {};
   let syncDataSaverUi = null;
@@ -152,6 +154,8 @@ export function installPanels({
     disposeStream = null;
     disposeFiles?.();
     disposeFiles = null;
+    disposeTerminal?.();
+    disposeTerminal = null;
     input.releaseAll();
     disposeModes();
     syncDataSaverUi = null;
@@ -177,6 +181,8 @@ export function installPanels({
     disposeStream = null;
     disposeFiles?.();
     disposeFiles = null;
+    disposeTerminal?.();
+    disposeTerminal = null;
     const trigger = activeTrigger;
     if (activeTrigger) {
       activeTrigger.setAttribute('aria-expanded', 'false');
@@ -498,6 +504,12 @@ export function installPanels({
       showToast: (message, ms) => showToast(message, ms),
     });
     disposeFiles = browser.dispose;
+  };
+
+  $('terminalButton').onclick = () => {
+    if (!openPanel(t('toolbar.terminal'), $('terminalButton'), 'terminal')) return;
+    const terminal = renderTerminalPanel({ content });
+    disposeTerminal = terminal.dispose;
   };
 
   $('qualityButton').onclick = () => {

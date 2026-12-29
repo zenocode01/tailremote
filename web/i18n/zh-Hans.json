@@ -207,5 +207,10 @@
   "files.searching": "搜索中…",
   "files.searchNoResults": "没有匹配的文件。",
   "files.searchTruncated": "仅显示前 200 个匹配项。",
-  "files.showMore": "显示更多（剩余 {count} 项）"
+  "files.showMore": "显示更多（剩余 {count} 项）",
+  "toolbar.terminal": "终端",
+  "terminal.starting": "正在启动终端…",
+  "terminal.placeholder": "输入命令后按回车",
+  "terminal.exited": "终端会话已结束。",
+  "terminal.failed": "终端连接失败。"
 }

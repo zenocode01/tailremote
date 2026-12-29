@@ -1,4 +1,4 @@
-export const I18N_VERSION = '875cade8aea7';
+export const I18N_VERSION = 'd62f62bccc8a';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -92,6 +92,7 @@ const EN_DICT = {
   "toolbar.mouse": "Mouse",
   "toolbar.mouseAria": "Toggle mouse buttons",
   "toolbar.files": "Files",
+  "toolbar.terminal": "Terminal",
   "toolbar.keys": "Keys",
   "toolbar.fullscreen": "Full screen",
   "toolbar.exitFullscreen": "Exit full screen",
@@ -227,6 +228,10 @@ const EN_DICT = {
   "files.searchNoResults": "No matching files.",
   "files.searchTruncated": "Showing the first 200 matches.",
   "files.showMore": "Show more ({count} remaining)",
+  "terminal.starting": "Starting terminal\u2026",
+  "terminal.placeholder": "Type a command and press Enter",
+  "terminal.exited": "Terminal session ended.",
+  "terminal.failed": "Terminal connection failed.",
 };
 
 const packs = Object.create(null);

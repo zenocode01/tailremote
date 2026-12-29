@@ -147,6 +147,8 @@ add_library(host STATIC
   host/transfer/TransferClipboardBridge.cpp
   host/files/FileBrowser.cpp
   host/files/FileRoutes.cpp
+  host/terminal/Terminal.cpp
+  host/terminal/TerminalRoutes.cpp
   host/DirectNetwork.cpp
   host/mdns/DirectMdns.cpp
   host/Firewall.cpp
