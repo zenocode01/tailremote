@@ -1,4 +1,4 @@
-export const I18N_VERSION = '5f3f81eb6f3b';
+export const I18N_VERSION = 'ad42c1fd097e';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -216,6 +216,16 @@ const EN_DICT = {
   "files.cancel": "Cancel",
   "files.dismiss": "Dismiss",
   "files.someUploadsFailed": "{count} upload(s) failed.",
+  "files.open": "Open",
+  "files.preview": "Preview",
+  "files.previewLoading": "Loading preview\u2026",
+  "files.previewUnavailable": "Preview is not available for this file.",
+  "files.previewClose": "Close preview",
+  "files.pasteHere": "Paste here",
+  "files.searchPlaceholder": "Search this folder and subfolders\u2026",
+  "files.searching": "Searching\u2026",
+  "files.searchNoResults": "No matching files.",
+  "files.searchTruncated": "Showing the first 200 matches.",
 };
 
 const packs = Object.create(null);

@@ -371,6 +371,36 @@ void testCopyAndMove() {
     tv::fs::removeAll(dir);
 }
 
+void testSearchEntries() {
+    using namespace tv::files;
+    const std::wstring dir = makeTempDir(L"search");
+    CHECK(CreateDirectoryW(tv::fs::join(dir, L"sub").c_str(), nullptr) != 0);
+    CHECK(writeAllFile(tv::fs::join(dir, L"Target.txt"), "x"));
+    CHECK(writeAllFile(tv::fs::join(dir, L"sub\\other.txt"), "y"));
+    CHECK(writeAllFile(tv::fs::join(dir, L"sub\\target2.log"), "z"));
+    std::vector<Entry> results;
+    bool truncated = false;
+    std::string err;
+    int status = 0;
+    CHECK(searchEntries(tv::i18n::toUtf8(dir), "target", results, truncated, &err, &status));
+    CHECK(!truncated);
+    CHECK(results.size() == 2);
+    bool sawTop = false, sawNested = false;
+    for (const auto& e : results) {
+        if (e.name == "Target.txt" && !e.dir) sawTop = true;
+        if (e.name == "target2.log" && e.path.find("\\sub\\") != std::string::npos) sawNested = true;
+    }
+    CHECK(sawTop && sawNested);
+    results.clear();
+    CHECK(searchEntries(tv::i18n::toUtf8(dir), "no-such-name", results, truncated, &err, &status));
+    CHECK(results.empty());
+    err.clear();
+    status = 0;
+    CHECK(!searchEntries(tv::i18n::toUtf8(dir), "", results, truncated, &err, &status));
+    CHECK(status == 400);
+    tv::fs::removeAll(dir);
+}
+
 void testListRoots() {
     using namespace tv::files;
     std::string err;
@@ -397,6 +427,7 @@ int main() {
     testOpenDownload();
     testBuildArchive();
     testCopyAndMove();
+    testSearchEntries();
     testListRoots();
     if (gFailures) {
         std::fprintf(stderr, "%d check(s) failed\n", gFailures);

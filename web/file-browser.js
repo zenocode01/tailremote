@@ -38,6 +38,11 @@ const FILE_PATH = 'M3.5 1.75h5.25l3.75 3.75v8.75h-9V1.75Z M8.5 1.75v4h4';
 const DOWNLOAD_PATH = 'M8 2.25v7.5m0 0L5.25 7M8 9.75 10.75 7M3 13.5h10';
 const RENAME_PATH = 'M10.75 2.5 13.5 5.25 5.5 13.25 2.5 13.5l.25-3 8-8Z';
 const DELETE_PATH = 'M3 4.5h10M6.25 4.5V2.75h3.5V4.5M4.5 4.5l.6 8.75h5.8l.6-8.75M6.75 7v3.75M9.25 7v3.75';
+const PREVIEW_PATH = 'M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8Z M8 10.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4Z';
+const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'svg', 'avif']);
+const TEXT_EXTS = new Set(['txt', 'md', 'markdown', 'json', 'js', 'mjs', 'ts', 'tsx', 'jsx', 'css', 'html', 'htm',
+  'xml', 'yml', 'yaml', 'ini', 'cfg', 'conf', 'log', 'csv', 'tsv', 'ps1', 'bat', 'cmd', 'sh', 'c', 'h', 'cpp',
+  'hpp', 'cs', 'py', 'go', 'rs', 'java', 'sql', 'toml']);
 
 function rowIcon(isDir) {
   const svg = svgIcon(isDir ? FOLDER_PATH : FILE_PATH, 15);
@@ -47,7 +52,7 @@ function rowIcon(isDir) {
 
 function actionButton(kind, label, entry, danger = false) {
   const button = makeButton('', 'rowIconBtn fbRowAction' + (danger ? ' danger' : ''));
-  const paths = { download: DOWNLOAD_PATH, rename: RENAME_PATH, delete: DELETE_PATH };
+  const paths = { download: DOWNLOAD_PATH, rename: RENAME_PATH, delete: DELETE_PATH, preview: PREVIEW_PATH };
   button.append(svgIcon(paths[kind], 13));
   button.title = label;
   button.setAttribute('aria-label', label + ': ' + entry.name);
@@ -104,6 +109,14 @@ export function renderFilePanel({ content, showToast }) {
   let uploading = false;
   const selectedPaths = new Set();
   let clipboard = null;
+  let suppressClickUntil = 0;
+  let searchQuery = '';
+  let searchEntries = [];
+  let searchTruncated = false;
+  let searchTimer = null;
+  let searchSeq = 0;
+  let previewSeq = 0;
+  let previewAbort = null;
   const rowActions = [];
   const abort = new AbortController();
 
@@ -119,6 +132,10 @@ export function renderFilePanel({ content, showToast }) {
 
   const chips = el('div', null, 'fbChips');
   const crumbs = el('div', null, 'fbCrumbs');
+  const searchInput = el('input', null, 'fbSearch');
+  searchInput.type = 'search';
+  searchInput.placeholder = t('files.searchPlaceholder');
+  searchInput.setAttribute('aria-label', t('files.searchPlaceholder'));
   const actions = el('div', null, 'fbActions');
   const selectAllLabel = el('label', null, 'fbSelectAll');
   const selectAllCheckbox = el('input');
@@ -161,12 +178,19 @@ export function renderFilePanel({ content, showToast }) {
   uploadQueue.hidden = true;
   uploadQueue.setAttribute('role', 'status');
 
+  const preview = el('div', null, 'fbPreview');
+  preview.hidden = true;
+
+  const menu = el('div', null, 'fbMenu');
+  menu.hidden = true;
+  menu.setAttribute('role', 'menu');
+
   const status = el('div', null, 'fbStatus');
   status.setAttribute('role', 'status');
   status.hidden = true;
 
   const list = el('div', null, 'fbList');
-  root.append(nav, chips, crumbs, actions, fileInput, folderInput, uploadQueue, status, list);
+  root.append(nav, chips, crumbs, searchInput, actions, fileInput, folderInput, uploadQueue, preview, status, list, menu);
   content.append(root);
 
   function setStatus(message, isError = false) {
@@ -188,7 +212,7 @@ export function renderFilePanel({ content, showToast }) {
     newFolderButton.disabled = !idle || !listing;
     uploadButton.disabled = !idle || !listing;
     uploadFolderButton.disabled = !idle || !listing;
-    const entries = listing?.entries || [];
+    const entries = searchQuery ? [] : (listing?.entries || []);
     const selectedCount = entries.filter((e) => selectedPaths.has(e.path)).length;
     selectAllLabel.hidden = entries.length === 0;
     selectAllCheckbox.disabled = !idle || entries.length === 0;
@@ -297,41 +321,47 @@ export function renderFilePanel({ content, showToast }) {
     }
   }
 
-  function renderList() {
-    list.replaceChildren();
-    rowActions.length = 0;
-    if (!listing) return;
-    if (listing.entries.length === 0) {
-      list.append(el('div', t('files.empty'), 'fbEmpty'));
-      return;
-    }
-    for (const entry of listing.entries) {
-      const row = el('div', null, 'fbRow' + (entry.dir ? ' dir' : ' file') + (entry.hidden ? ' is-hidden' : ''));
-      row.title = entry.path;
-      const main = makeButton('', 'fbRowMain');
-      const iconWrap = el('span', null, 'fbRowIcon');
-      iconWrap.append(rowIcon(Boolean(entry.dir)));
-      const name = el('span', entry.name, 'fbName');
-      const metaParts = [];
-      if (!entry.dir) metaParts.push(formatBytes(entry.size));
-      const dateText = formatDate(entry.mtime);
-      if (dateText) metaParts.push(dateText);
-      const meta = el('span', metaParts.join(' \u00b7 '), 'fbMeta');
-      main.append(iconWrap, name, meta);
-      main.onclick = () => {
-        if (busy || uploading) return;
-        if (entry.dir) loadList(entry.path);
-        else downloadEntry(entry);
-      };
+  function openEntryDir(entry) {
+    if (searchQuery) resetSearch();
+    hidePreview();
+    void loadList(entry.path);
+  }
 
-      const rowOps = el('span', null, 'fbRowOps');
-      const buttons = [];
-      if (!entry.dir) {
-        const download = actionButton('download', t('files.download'), entry);
-        download.dataset.fbAction = 'download';
-        download.onclick = () => { if (!busy && !uploading) downloadEntry(entry); };
-        buttons.push(download);
-      }
+  function makeRow(entry, { showPath = false } = {}) {
+    const row = el('div', null, 'fbRow' + (entry.dir ? ' dir' : ' file') + (entry.hidden ? ' is-hidden' : ''));
+    row.title = entry.path;
+    const main = makeButton('', 'fbRowMain');
+    const iconWrap = el('span', null, 'fbRowIcon');
+    iconWrap.append(rowIcon(Boolean(entry.dir)));
+    const name = el('span', entry.name, 'fbName');
+    const metaParts = [];
+    if (showPath) {
+      const rel = entry.path.startsWith(currentPath + '\\') ? entry.path.slice(currentPath.length + 1) : entry.path;
+      metaParts.push(rel);
+    }
+    if (!entry.dir) metaParts.push(formatBytes(entry.size));
+    const dateText = formatDate(entry.mtime);
+    if (dateText) metaParts.push(dateText);
+    const meta = el('span', metaParts.join(' \u00b7 '), 'fbMeta');
+    main.append(iconWrap, name, meta);
+    main.onclick = () => {
+      if (busy || uploading || Date.now() < suppressClickUntil) return;
+      if (entry.dir) openEntryDir(entry);
+      else downloadEntry(entry);
+    };
+
+    const rowOps = el('span', null, 'fbRowOps');
+    const buttons = [];
+    if (!entry.dir) {
+      const previewBtn = actionButton('preview', t('files.preview'), entry);
+      previewBtn.dataset.fbAction = 'preview';
+      previewBtn.onclick = () => previewEntry(entry);
+      const downloadBtn = actionButton('download', t('files.download'), entry);
+      downloadBtn.dataset.fbAction = 'download';
+      downloadBtn.onclick = () => { if (!busy && !uploading) downloadEntry(entry); };
+      buttons.push(previewBtn, downloadBtn);
+    }
+    if (!showPath) {
       const rename = actionButton('rename', t('files.rename'), entry);
       rename.dataset.fbAction = 'rename';
       rename.onclick = () => renameEntry(entry);
@@ -339,8 +369,10 @@ export function renderFilePanel({ content, showToast }) {
       remove.dataset.fbAction = 'delete';
       remove.onclick = () => deleteEntry(entry);
       buttons.push(rename, remove);
-      rowOps.append(...buttons);
-      rowActions.push(...buttons);
+    }
+    rowOps.append(...buttons);
+    rowActions.push(...buttons);
+    if (!showPath) {
       const check = el('input', null, 'fbRowCheck');
       check.type = 'checkbox';
       check.checked = selectedPaths.has(entry.path);
@@ -351,14 +383,73 @@ export function renderFilePanel({ content, showToast }) {
         syncButtons();
       };
       row.append(check, main, rowOps);
-      list.append(row);
+    } else {
+      row.append(main, rowOps);
     }
+    row.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      openMenu(entry, event.clientX, event.clientY, showPath);
+    });
+    let pressTimer = null;
+    let pressX = 0;
+    let pressY = 0;
+    row.addEventListener('pointerdown', (event) => {
+      if (event.pointerType === 'mouse') return;
+      pressX = event.clientX;
+      pressY = event.clientY;
+      pressTimer = setTimeout(() => {
+        pressTimer = null;
+        suppressClickUntil = Date.now() + 700;
+        openMenu(entry, pressX, pressY, showPath);
+      }, 550);
+    });
+    const cancelPress = () => {
+      if (pressTimer) {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+      }
+    };
+    row.addEventListener('pointermove', (event) => {
+      if (pressTimer && (Math.abs(event.clientX - pressX) > 10 || Math.abs(event.clientY - pressY) > 10)) cancelPress();
+    });
+    row.addEventListener('pointerup', cancelPress);
+    row.addEventListener('pointercancel', cancelPress);
+    row.addEventListener('pointerleave', cancelPress);
+    return row;
+  }
+
+  function renderList() {
+    list.replaceChildren();
+    rowActions.length = 0;
+    if (searchQuery) {
+      if (!searchEntries.length) {
+        list.append(el('div', t('files.searchNoResults'), 'fbEmpty'));
+        syncButtons();
+        return;
+      }
+      for (const entry of searchEntries) list.append(makeRow(entry, { showPath: true }));
+      if (searchTruncated) list.append(el('div', t('files.searchTruncated'), 'fbNote'));
+      syncButtons();
+      return;
+    }
+    if (!listing) {
+      syncButtons();
+      return;
+    }
+    if (listing.entries.length === 0) {
+      list.append(el('div', t('files.empty'), 'fbEmpty'));
+      syncButtons();
+      return;
+    }
+    for (const entry of listing.entries) list.append(makeRow(entry));
     if (listing.truncated) list.append(el('div', t('files.truncated'), 'fbNote'));
     syncButtons();
   }
 
   async function loadList(path) {
     if (disposed) return;
+    if (searchQuery) resetSearch();
+    hidePreview();
     const seq = ++loadSeq;
     busy = true;
     setStatus(t('files.loading'));
@@ -491,9 +582,9 @@ export function renderFilePanel({ content, showToast }) {
     }
   };
 
-  function stageClipboard(mode) {
+  function stageClipboard(mode, overrideEntries) {
     if (busy || uploading) return;
-    const entries = selectedEntries();
+    const entries = overrideEntries || selectedEntries();
     if (!entries.length) return;
     clipboard = { mode, paths: entries.map((e) => e.path) };
     setStatus(t('files.copiedToClipboard', { count: entries.length }));
@@ -503,8 +594,8 @@ export function renderFilePanel({ content, showToast }) {
   copyButton.onclick = () => stageClipboard('copy');
   cutButton.onclick = () => stageClipboard('cut');
 
-  pasteButton.onclick = async () => {
-    if (busy || uploading || !clipboard || !listing) return;
+  async function pasteInto(destination) {
+    if (busy || uploading || !clipboard || !destination) return;
     const job = clipboard;
     busy = true;
     syncButtons();
@@ -512,20 +603,22 @@ export function renderFilePanel({ content, showToast }) {
     try {
       const result = await api(job.mode === 'copy' ? '/api/files/copy' : '/api/files/move', 'POST', {
         paths: job.paths,
-        destination: currentPath,
+        destination,
       });
       const count = Number(job.mode === 'copy' ? result?.copied : result?.moved) || 0;
       if (job.mode === 'cut') clipboard = null;
       setStatus('');
       busy = false;
-      await loadList(currentPath);
+      if (searchQuery) resetSearch();
+      await loadList(destination === currentPath ? currentPath : destination);
       if (!disposed) showToast?.(t(job.mode === 'copy' ? 'files.copiedCount' : 'files.movedCount', { count }), 2500);
     } catch (err) {
       busy = false;
       setStatus(describeError(err), true);
       syncButtons();
     }
-  };
+  }
+  pasteButton.onclick = () => { void pasteInto(currentPath); };
 
   newFolderButton.onclick = async () => {
     if (busy || uploading || !listing) return;
@@ -731,6 +824,197 @@ export function renderFilePanel({ content, showToast }) {
     enqueueUploads(files, true);
   };
 
+  function hidePreview() {
+    previewSeq++;
+    previewAbort?.abort();
+    previewAbort = null;
+    preview.hidden = true;
+    preview.replaceChildren();
+  }
+
+  async function previewEntry(entry) {
+    if (!entry || entry.dir) return;
+    const seq = ++previewSeq;
+    previewAbort?.abort();
+    previewAbort = new AbortController();
+    preview.hidden = false;
+    preview.replaceChildren();
+    const head = el('div', null, 'fbPreviewHead');
+    head.append(el('span', entry.name, 'fbPreviewName'));
+    const close = makeButton(t('files.previewClose'), 'fbQBtn');
+    close.onclick = hidePreview;
+    head.append(close);
+    const body = el('div', null, 'fbPreviewBody');
+    preview.append(head, body);
+    const ext = (entry.name.includes('.') ? entry.name.split('.').pop() : '').toLowerCase();
+    const url = '/api/files/download?path=' + encodeURIComponent(entry.path);
+    if (IMAGE_EXTS.has(ext)) {
+      const img = el('img');
+      img.alt = entry.name;
+      img.onerror = () => {
+        if (disposed || seq !== previewSeq) return;
+        body.replaceChildren();
+        body.textContent = t('files.previewUnavailable');
+      };
+      img.src = url;
+      body.append(img);
+      return;
+    }
+    if (!TEXT_EXTS.has(ext)) {
+      body.textContent = t('files.previewUnavailable');
+      return;
+    }
+    body.textContent = t('files.previewLoading');
+    try {
+      const response = await fetch(url, { cache: 'no-store', signal: previewAbort.signal });
+      if (!response.ok) throw new Error(t('files.previewUnavailable'));
+      const cap = 200 * 1024;
+      const reader = response.body?.getReader?.();
+      let text = '';
+      if (reader) {
+        const chunks = [];
+        let total = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          total += value.length;
+          if (total >= cap) {
+            try { await reader.cancel(); } catch {}
+            break;
+          }
+        }
+        const merged = new Uint8Array(Math.min(total, cap));
+        let offset = 0;
+        for (const chunk of chunks) {
+          if (offset >= merged.length) break;
+          const part = chunk.subarray(0, Math.min(chunk.length, merged.length - offset));
+          merged.set(part, offset);
+          offset += part.length;
+        }
+        text = new TextDecoder().decode(merged);
+      } else {
+        text = (await response.text()).slice(0, cap);
+      }
+      if (disposed || seq !== previewSeq) return;
+      const pre = el('pre');
+      pre.textContent = text || t('files.empty');
+      body.replaceChildren(pre);
+    } catch (err) {
+      if (disposed || seq !== previewSeq || err?.name === 'AbortError') return;
+      body.textContent = t('files.previewUnavailable');
+    }
+  }
+
+  function resetSearch() {
+    if (searchTimer) {
+      clearTimeout(searchTimer);
+      searchTimer = null;
+    }
+    searchSeq++;
+    searchInput.value = '';
+    searchQuery = '';
+    searchEntries = [];
+    searchTruncated = false;
+  }
+
+  async function runSearch() {
+    const q = searchInput.value.trim();
+    searchQuery = q;
+    const seq = ++searchSeq;
+    if (!q) {
+      searchEntries = [];
+      searchTruncated = false;
+      selectedPaths.clear();
+      setStatus('');
+      renderList();
+      return;
+    }
+    busy = true;
+    setStatus(t('files.searching'));
+    syncButtons();
+    try {
+      const data = await api('/api/files/search?path=' + encodeURIComponent(currentPath) + '&q=' + encodeURIComponent(q),
+        'GET', undefined, { signal: abort.signal });
+      if (disposed || seq !== searchSeq) return;
+      searchEntries = Array.isArray(data.entries) ? data.entries : [];
+      searchTruncated = Boolean(data.truncated);
+      selectedPaths.clear();
+      setStatus(searchEntries.length ? '' : t('files.searchNoResults'));
+      renderList();
+    } catch (err) {
+      if (disposed || seq !== searchSeq || err?.name === 'AbortError') return;
+      searchEntries = [];
+      setStatus(describeError(err), true);
+      renderList();
+    } finally {
+      if (!disposed && seq === searchSeq) {
+        busy = false;
+        syncButtons();
+      }
+    }
+  }
+  searchInput.oninput = () => {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      searchTimer = null;
+      void runSearch();
+    }, 250);
+  };
+
+  function closeMenu() {
+    menu.hidden = true;
+  }
+
+  function addMenuItem(label, fn, danger = false) {
+    const item = makeButton(label, 'fbMenuItem' + (danger ? ' danger' : ''));
+    item.setAttribute('role', 'menuitem');
+    item.onclick = () => {
+      closeMenu();
+      fn();
+    };
+    menu.append(item);
+  }
+
+  function openMenu(entry, x, y, readOnly) {
+    menu.replaceChildren();
+    if (entry.dir) {
+      addMenuItem(t('files.open'), () => openEntryDir(entry));
+    } else {
+      addMenuItem(t('files.download'), () => downloadEntry(entry));
+      addMenuItem(t('files.preview'), () => previewEntry(entry));
+    }
+    if (!readOnly) {
+      addMenuItem(t('files.copy'), () => stageClipboard('copy', [entry]));
+      addMenuItem(t('files.cut'), () => stageClipboard('cut', [entry]));
+      if (entry.dir && clipboard) addMenuItem(t('files.pasteHere'), () => { void pasteInto(entry.path); });
+      addMenuItem(t('files.rename'), () => renameEntry(entry));
+      addMenuItem(t('files.delete'), () => deleteEntry(entry), true);
+    }
+    menu.hidden = false;
+    menu.style.left = '0px';
+    menu.style.top = '0px';
+    const rect = menu.getBoundingClientRect();
+    const left = Math.max(8, Math.min(x, window.innerWidth - rect.width - 8));
+    const top = Math.max(8, Math.min(y, window.innerHeight - rect.height - 8));
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+  }
+
+  function onDocPointerDown(event) {
+    if (!menu.hidden && !menu.contains(event.target)) closeMenu();
+  }
+  function onDocKeyDown(event) {
+    if (event.key === 'Escape' && !menu.hidden) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu();
+    }
+  }
+  document.addEventListener('pointerdown', onDocPointerDown, true);
+  document.addEventListener('keydown', onDocKeyDown, true);
+  window.addEventListener('scroll', closeMenu, true);
+
   upButton.onclick = () => {
     if (busy || uploading || !listing?.parent) return;
     loadList(listing.parent);
@@ -748,6 +1032,11 @@ export function renderFilePanel({ content, showToast }) {
     if (disposed) return;
     disposed = true;
     abort.abort();
+    if (searchTimer) clearTimeout(searchTimer);
+    previewAbort?.abort();
+    document.removeEventListener('pointerdown', onDocPointerDown, true);
+    document.removeEventListener('keydown', onDocKeyDown, true);
+    window.removeEventListener('scroll', closeMenu, true);
     for (const job of uploadJobs) {
       job.cancelRequested = true;
       try { job.xhr?.abort(); } catch {}

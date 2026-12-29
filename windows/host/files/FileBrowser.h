@@ -79,4 +79,8 @@ bool copyEntries(const std::vector<std::string>& utf8Paths, const std::string& u
 bool moveEntries(const std::vector<std::string>& utf8Paths, const std::string& utf8DestDir, size_t& movedCount,
                  std::string* err = nullptr, int* httpStatus = nullptr);
 
+// Bounded case-insensitive recursive filename search under utf8Root (empty = home).
+bool searchEntries(const std::string& utf8Root, const std::string& utf8Query, std::vector<Entry>& results,
+                   bool& truncated, std::string* err = nullptr, int* httpStatus = nullptr);
+
 } // namespace tv::files

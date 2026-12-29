@@ -800,6 +800,91 @@ bool moveEntries(const std::vector<std::string>& utf8Paths, const std::string& u
     return transferEntries(utf8Paths, utf8DestDir, /*move=*/true, movedCount, err, httpStatus);
 }
 
+bool searchEntries(const std::string& utf8Root, const std::string& utf8Query, std::vector<Entry>& results,
+                   bool& truncated, std::string* err, int* httpStatus) {
+    results.clear();
+    truncated = false;
+    transfer_detail::SessionUserImpersonation imp(true);
+    if (!imp.ok) {
+        return fail(err, httpStatus, 500,
+                    imp.error.empty() ? "The active user session is unavailable." : imp.error.c_str());
+    }
+    std::wstring root;
+    if (utf8Root.empty()) {
+        if (!profileDirectory(root)) return fail(err, httpStatus, 404, "The folder was not found.");
+    } else {
+        std::string pathErr;
+        if (!normalizeLocalPath(utf8Root, root, &pathErr)) {
+            return fail(err, httpStatus, 400, pathErr.empty() ? "Invalid path." : pathErr.c_str());
+        }
+        if (!fs::isDirectory(root)) return fail(err, httpStatus, 404, "The folder was not found.");
+    }
+    if (utf8Query.empty() || utf8Query.size() > 200) return fail(err, httpStatus, 400, "Enter search text.");
+    std::wstring query = i18n::toWide(utf8Query);
+    for (auto& c : query) c = static_cast<wchar_t>(std::towlower(c));
+    if (query.empty()) return fail(err, httpStatus, 400, "Enter search text.");
+
+    struct StackItem { std::wstring dir; int depth; };
+    struct Match { Entry entry; std::wstring wideName; };
+    std::vector<StackItem> stack;
+    stack.push_back({root, 0});
+    std::vector<Match> matches;
+    constexpr size_t kMaxResults = 200;
+    constexpr size_t kMaxVisited = 20000;
+    const uint64_t startMs = GetTickCount64();
+    size_t visited = 0;
+    bool stop = false;
+    while (!stack.empty() && !stop) {
+        StackItem item = std::move(stack.back());
+        stack.pop_back();
+        if (item.depth > 32) { truncated = true; continue; }
+        const std::wstring pattern = fs::join(item.dir, L"*");
+        WIN32_FIND_DATAW fd{};
+        HANDLE find = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
+        if (find == INVALID_HANDLE_VALUE) continue;
+        do {
+            if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
+            if (++visited > kMaxVisited || GetTickCount64() - startMs > 3000) {
+                truncated = true;
+                stop = true;
+                break;
+            }
+            const bool isDir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            if (isDir && (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) continue;
+            std::wstring lowerName = fd.cFileName;
+            for (auto& c : lowerName) c = static_cast<wchar_t>(std::towlower(c));
+            if (lowerName.find(query) != std::wstring::npos) {
+                Match m;
+                m.wideName = fd.cFileName;
+                m.entry.name = i18n::toUtf8(m.wideName);
+                m.entry.path = i18n::toUtf8(fs::join(item.dir, m.wideName));
+                m.entry.dir = isDir;
+                m.entry.hidden = (fd.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN) != 0;
+                m.entry.link = (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+                m.entry.size = isDir ? 0 : ((static_cast<uint64_t>(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow);
+                m.entry.mtime = fileTimeToUnixMs(fd.ftLastWriteTime);
+                matches.push_back(std::move(m));
+                if (matches.size() >= kMaxResults) {
+                    truncated = true;
+                    stop = true;
+                    break;
+                }
+            }
+            if (isDir) stack.push_back({fs::join(item.dir, fd.cFileName), item.depth + 1});
+        } while (FindNextFileW(find, &fd));
+        FindClose(find);
+    }
+    std::sort(matches.begin(), matches.end(), [](const Match& a, const Match& b) {
+        if (a.entry.dir != b.entry.dir) return a.entry.dir;
+        const int c = _wcsicmp(a.wideName.c_str(), b.wideName.c_str());
+        if (c != 0) return c < 0;
+        return a.wideName < b.wideName;
+    });
+    results.reserve(matches.size());
+    for (auto& m : matches) results.push_back(std::move(m.entry));
+    return true;
+}
+
 bool buildArchive(const std::vector<std::string>& utf8Paths, std::string& outZip,
                   std::string* err, int* httpStatus) {
     outZip.clear();

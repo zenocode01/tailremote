@@ -196,5 +196,15 @@
   "files.uploaded": "完成",
   "files.cancel": "取消",
   "files.dismiss": "关闭",
-  "files.someUploadsFailed": "{count} 个文件上传失败。"
+  "files.someUploadsFailed": "{count} 个文件上传失败。",
+  "files.open": "打开",
+  "files.preview": "预览",
+  "files.previewLoading": "正在加载预览…",
+  "files.previewUnavailable": "此文件暂不支持预览。",
+  "files.previewClose": "关闭预览",
+  "files.pasteHere": "粘贴到此文件夹",
+  "files.searchPlaceholder": "搜索当前文件夹及子文件夹…",
+  "files.searching": "搜索中…",
+  "files.searchNoResults": "没有匹配的文件。",
+  "files.searchTruncated": "仅显示前 200 个匹配项。"
 }

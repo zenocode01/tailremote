@@ -50,6 +50,30 @@ void registerFileRoutes(http::Server& srv) {
         reply(res, doc);
     });
 
+    srv.Get("/api/files/search", [](const Req& r, Res& res) {
+        std::vector<files::Entry> results;
+        bool truncated = false;
+        std::string err;
+        int status = 500;
+        if (!files::searchEntries(r.get_param_value("path"), r.get_param_value("q"), results, truncated, &err, &status)) {
+            return replyFilesError(res, err, status);
+        }
+        auto doc = MutJsonDoc::object();
+        doc.root().set("truncated", truncated);
+        auto arr = doc.root().addArr("entries");
+        for (const auto& e : results) {
+            auto row = arr.pushObj();
+            row.set("name", e.name)
+               .set("path", e.path)
+               .set("dir", e.dir)
+               .set("hidden", e.hidden)
+               .set("link", e.link)
+               .set("size", e.size)
+               .set("mtime", e.mtime);
+        }
+        reply(res, doc);
+    });
+
     srv.Post("/api/files/mkdir", [](const Req& r, Res& res) {
         auto bodyDoc = parseBody(r.body);
         if (!bodyDoc || !bodyDoc.isObject()) return replyError(res, "Invalid JSON body", 400);
