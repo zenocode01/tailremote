@@ -125,10 +125,9 @@ void applySshConfig(std::vector<TailnetPeer>& peers) {
                 }
             }
             if (!match) continue;
-            p.sshUser = c.user;
-            p.sshIdentity = c.identity;
-            p.sshPort = c.port;
-            break;
+            if (p.sshUser.empty() && !c.user.empty()) p.sshUser = c.user;
+            if (p.sshIdentity.empty() && !c.identity.empty()) p.sshIdentity = c.identity;
+            if (p.sshPort == 0 && c.port > 0) p.sshPort = c.port;
         }
         if (p.sshUser.empty() && os == "linux") p.sshUser = "ubuntu";
         p.terminalCapable = !p.sshUser.empty();
