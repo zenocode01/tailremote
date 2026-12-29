@@ -562,7 +562,243 @@ struct ZipCentralEntry {
     std::string name;
 };
 
+std::wstring lowerPath(const std::wstring& p) {
+    std::wstring out = p;
+    for (auto& c : out) c = static_cast<wchar_t>(std::towlower(c));
+    return out;
+}
+
+bool samePathIgnoreCase(const std::wstring& a, const std::wstring& b) {
+    return _wcsicmp(a.c_str(), b.c_str()) == 0;
+}
+
+bool isSameOrChildPath(const std::wstring& child, const std::wstring& parent) {
+    const std::wstring c = lowerPath(child);
+    const std::wstring p = lowerPath(parent);
+    if (c == p) return true;
+    if (c.size() <= p.size() || c.compare(0, p.size(), p) != 0) return false;
+    return p.back() == L'\\' || c[p.size()] == L'\\';
+}
+
+std::wstring uniqueChildPath(const std::wstring& dir, const std::wstring& leaf) {
+    std::wstring candidate = fs::join(dir, leaf);
+    if (GetFileAttributesW(candidate.c_str()) == INVALID_FILE_ATTRIBUTES) return candidate;
+    const std::wstring stem = fs::stem(leaf);
+    const std::wstring ext = fs::extension(leaf);
+    for (int i = 1; i < 10000; ++i) {
+        candidate = fs::join(dir, stem + L" (" + std::to_wstring(i) + L")" + ext);
+        if (GetFileAttributesW(candidate.c_str()) == INVALID_FILE_ATTRIBUTES) return candidate;
+    }
+    return {};
+}
+
+bool copyFileStream(const std::wstring& src, const std::wstring& dst) {
+    HANDLE in = CreateFileW(src.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (in == INVALID_HANDLE_VALUE) return false;
+    HANDLE out = CreateFileW(dst.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (out == INVALID_HANDLE_VALUE) {
+        CloseHandle(in);
+        return false;
+    }
+    std::vector<char> buf(1u << 20);
+    bool ok = true;
+    for (;;) {
+        DWORD got = 0;
+        if (!ReadFile(in, buf.data(), static_cast<DWORD>(buf.size()), &got, nullptr)) { ok = false; break; }
+        if (got == 0) break;
+        DWORD done = 0;
+        while (done < got) {
+            DWORD written = 0;
+            if (!WriteFile(out, buf.data() + done, got - done, &written, nullptr) || written == 0) { ok = false; break; }
+            done += written;
+        }
+        if (!ok) break;
+    }
+    CloseHandle(in);
+    if (!CloseHandle(out)) ok = false;
+    if (!ok) DeleteFileW(dst.c_str());
+    return ok;
+}
+
+bool copyTreeRecursive(const std::wstring& src, const std::wstring& dst, size_t& entries, std::string& err, int& status) {
+    if (++entries > kMaxCopyEntries) {
+        err = "Too many files to copy.";
+        status = 400;
+        return false;
+    }
+    const DWORD attrs = GetFileAttributesW(src.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES) {
+        err = "The item was not found.";
+        status = 404;
+        return false;
+    }
+    if ((attrs & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+        if (!copyFileStream(src, dst)) {
+            err = "Could not copy a file.";
+            status = 500;
+            return false;
+        }
+        return true;
+    }
+    if (attrs & FILE_ATTRIBUTE_REPARSE_POINT) return true; // skip links/junctions inside copied folders
+    if (!CreateDirectoryW(dst.c_str(), nullptr)) {
+        err = GetLastError() == ERROR_ACCESS_DENIED ? "Access is denied." : "Could not copy a folder.";
+        status = GetLastError() == ERROR_ACCESS_DENIED ? 403 : 500;
+        return false;
+    }
+    WIN32_FIND_DATAW fd{};
+    const std::wstring pattern = fs::join(src, L"*");
+    HANDLE find = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
+    if (find == INVALID_HANDLE_VALUE) {
+        err = "Could not read a folder.";
+        status = 500;
+        return false;
+    }
+    bool ok = true;
+    do {
+        if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) continue;
+        const std::wstring childSrc = fs::join(src, fd.cFileName);
+        const std::wstring childDst = fs::join(dst, fd.cFileName);
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+            ok = copyTreeRecursive(childSrc, childDst, entries, err, status);
+        } else {
+            if (++entries > kMaxCopyEntries) {
+                err = "Too many files to copy.";
+                status = 400;
+                ok = false;
+            } else if (!copyFileStream(childSrc, childDst)) {
+                err = "Could not copy a file.";
+                status = 500;
+                ok = false;
+            }
+        }
+        if (!ok) break;
+    } while (FindNextFileW(find, &fd));
+    FindClose(find);
+    return ok;
+}
+
+bool resolveDestDirectory(const std::string& utf8, std::wstring& out, std::string* err, int* httpStatus) {
+    std::string pathErr;
+    if (!normalizeLocalPath(utf8, out, &pathErr)) {
+        return fail(err, httpStatus, 400, pathErr.empty() ? "Invalid destination folder." : pathErr.c_str());
+    }
+    const DWORD attrs = GetFileAttributesW(out.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES) {
+        return fail(err, httpStatus, 404, "The destination folder was not found.");
+    }
+    if ((attrs & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+        return fail(err, httpStatus, 400, "The destination must be a folder.");
+    }
+    if (attrs & FILE_ATTRIBUTE_REPARSE_POINT) {
+        return fail(err, httpStatus, 400, "Invalid destination folder.");
+    }
+    return true;
+}
+
+bool transferEntries(const std::vector<std::string>& utf8Paths, const std::string& utf8DestDir,
+                     bool move, size_t& count, std::string* err, int* httpStatus) {
+    count = 0;
+    transfer_detail::SessionUserImpersonation imp(true);
+    if (!imp.ok) {
+        return fail(err, httpStatus, 500,
+                    imp.error.empty() ? "The active user session is unavailable." : imp.error.c_str());
+    }
+    if (utf8Paths.empty()) return fail(err, httpStatus, 400, "No items selected.");
+    if (utf8Paths.size() > kMaxDeleteEntries) return fail(err, httpStatus, 400, "Too many items selected.");
+    std::wstring destDir;
+    if (!resolveDestDirectory(utf8DestDir, destDir, err, httpStatus)) return false;
+
+    for (const auto& utf8 : utf8Paths) {
+        std::wstring src;
+        std::string pathErr;
+        if (!normalizeLocalPath(utf8, src, &pathErr)) {
+            return fail(err, httpStatus, 400, pathErr.empty() ? "Invalid path." : pathErr.c_str());
+        }
+        if (fs::isRootPath(src)) return fail(err, httpStatus, 400, "Drive roots cannot be copied or moved.");
+        const DWORD attrs = GetFileAttributesW(src.c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES) {
+            return failWin(err, httpStatus, GetLastError(), "The item was not found.");
+        }
+        const bool isDir = (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        if (move && samePathIgnoreCase(fs::parentPath(src), destDir)) continue;
+        if (isDir && isSameOrChildPath(destDir, src)) {
+            return fail(err, httpStatus, 400, "Cannot copy or move a folder into itself.");
+        }
+        if (!move && isDir && (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+            return fail(err, httpStatus, 400, "Links cannot be copied.");
+        }
+        const std::wstring target = uniqueChildPath(destDir, fs::filename(src));
+        if (target.empty()) return fail(err, httpStatus, 400, "Could not find an available name in the destination folder.");
+
+        if (move) {
+            if (MoveFileExW(src.c_str(), target.c_str(), 0)) {
+                ++count;
+                continue;
+            }
+            const DWORD moveErr = GetLastError();
+            if (moveErr != ERROR_NOT_SAME_DEVICE) {
+                if (moveErr == ERROR_ALREADY_EXISTS || moveErr == ERROR_FILE_EXISTS) {
+                    return fail(err, httpStatus, 409, "A file or folder with that name already exists.");
+                }
+                return failWin(err, httpStatus, moveErr, "Could not move the item.");
+            }
+            // Cross-volume move: copy then remove the source.
+            std::string copyErr;
+            int copyStatus = 500;
+            size_t entries = 0;
+            bool copied = false;
+            if (isDir) {
+                copied = copyTreeRecursive(src, target, entries, copyErr, copyStatus);
+            } else if (copyFileStream(src, target)) {
+                copied = true;
+            } else {
+                copyErr = "Could not copy a file.";
+            }
+            if (!copied) {
+                fs::removeAll(target);
+                return fail(err, httpStatus, copyStatus, copyErr.empty() ? "Could not move the item." : copyErr.c_str());
+            }
+            if (!fs::removeAll(src)) {
+                return fail(err, httpStatus, 500, "Copied the item but could not remove the original.");
+            }
+            ++count;
+            continue;
+        }
+
+        std::string copyErr;
+        int copyStatus = 500;
+        size_t entries = 0;
+        bool copied = false;
+        if (isDir) {
+            copied = copyTreeRecursive(src, target, entries, copyErr, copyStatus);
+        } else if (copyFileStream(src, target)) {
+            copied = true;
+        } else {
+            copyErr = "Could not copy a file.";
+        }
+        if (!copied) {
+            fs::removeAll(target);
+            return fail(err, httpStatus, copyStatus, copyErr.empty() ? "Could not copy the item." : copyErr.c_str());
+        }
+        ++count;
+    }
+    return true;
+}
+
 } // namespace
+
+bool copyEntries(const std::vector<std::string>& utf8Paths, const std::string& utf8DestDir, size_t& copiedCount,
+                 std::string* err, int* httpStatus) {
+    return transferEntries(utf8Paths, utf8DestDir, /*move=*/false, copiedCount, err, httpStatus);
+}
+
+bool moveEntries(const std::vector<std::string>& utf8Paths, const std::string& utf8DestDir, size_t& movedCount,
+                 std::string* err, int* httpStatus) {
+    return transferEntries(utf8Paths, utf8DestDir, /*move=*/true, movedCount, err, httpStatus);
+}
 
 bool buildArchive(const std::vector<std::string>& utf8Paths, std::string& outZip,
                   std::string* err, int* httpStatus) {

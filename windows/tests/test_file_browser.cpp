@@ -293,6 +293,84 @@ void testBuildArchive() {
     tv::fs::removeAll(dir);
 }
 
+void testCopyAndMove() {
+    using namespace tv::files;
+    const std::wstring dir = makeTempDir(L"copy");
+    const std::wstring srcDir = tv::fs::join(dir, L"src");
+    const std::wstring subDir = tv::fs::join(srcDir, L"Dir");
+    const std::wstring destDir = tv::fs::join(dir, L"dest");
+    CHECK(CreateDirectoryW(srcDir.c_str(), nullptr) != 0);
+    CHECK(CreateDirectoryW(subDir.c_str(), nullptr) != 0);
+    CHECK(CreateDirectoryW(destDir.c_str(), nullptr) != 0);
+    CHECK(writeAllFile(tv::fs::join(srcDir, L"a.txt"), "A-content"));
+    CHECK(writeAllFile(tv::fs::join(subDir, L"inner.txt"), "I-content"));
+    CHECK(writeAllFile(tv::fs::join(destDir, L"a.txt"), "old"));
+
+    std::string err;
+    int status = 0;
+    size_t count = 0;
+    const std::string srcUtf8 = tv::i18n::toUtf8(srcDir);
+    const std::string destUtf8 = tv::i18n::toUtf8(destDir);
+    CHECK(copyEntries({srcUtf8 + "\\a.txt", srcUtf8 + "\\Dir"}, destUtf8, count, &err, &status));
+    CHECK(count == 2);
+    CHECK(tv::fs::exists(tv::fs::join(destDir, L"a (1).txt")));
+    CHECK(tv::fs::exists(tv::fs::join(destDir, L"Dir\\inner.txt")));
+
+    // Copying into the same folder again auto-renames the folder.
+    err.clear();
+    status = 0;
+    count = 0;
+    CHECK(copyEntries({srcUtf8 + "\\Dir"}, destUtf8, count, &err, &status));
+    CHECK(count == 1);
+    CHECK(tv::fs::exists(tv::fs::join(destDir, L"Dir (1)\\inner.txt")));
+
+    // Move a folder into the destination, avoiding existing names.
+    err.clear();
+    status = 0;
+    count = 0;
+    CHECK(moveEntries({srcUtf8 + "\\Dir"}, destUtf8, count, &err, &status));
+    CHECK(count == 1);
+    CHECK(!tv::fs::exists(subDir));
+    CHECK(tv::fs::exists(tv::fs::join(destDir, L"Dir (2)\\inner.txt")));
+
+    // Moving within the same parent folder is a no-op.
+    err.clear();
+    status = 0;
+    count = 0;
+    const std::string dir2Utf8 = tv::i18n::toUtf8(tv::fs::join(destDir, L"Dir (2)"));
+    CHECK(moveEntries({dir2Utf8}, destUtf8, count, &err, &status));
+    CHECK(count == 0);
+    CHECK(tv::fs::exists(tv::fs::join(destDir, L"Dir (2)")));
+
+    // Reject moving/copying a folder into itself or a child destination.
+    err.clear();
+    status = 0;
+    CHECK(!moveEntries({dir2Utf8}, dir2Utf8, count, &err, &status));
+    CHECK(status == 400);
+    const std::wstring nested = tv::fs::join(destDir, L"Dir (2)\\nested");
+    CHECK(CreateDirectoryW(nested.c_str(), nullptr) != 0);
+    err.clear();
+    status = 0;
+    CHECK(!copyEntries({dir2Utf8}, tv::i18n::toUtf8(nested), count, &err, &status));
+    CHECK(status == 400);
+
+    // Reject roots, missing destinations, and file destinations.
+    err.clear();
+    status = 0;
+    CHECK(!copyEntries({"C:\\"}, destUtf8, count, &err, &status));
+    CHECK(status == 400);
+    err.clear();
+    status = 0;
+    CHECK(!moveEntries({srcUtf8 + "\\a.txt"}, tv::i18n::toUtf8(tv::fs::join(dir, L"missing")), count, &err, &status));
+    CHECK(status == 404);
+    err.clear();
+    status = 0;
+    CHECK(!moveEntries({srcUtf8 + "\\a.txt"}, destUtf8 + "\\a.txt", count, &err, &status));
+    CHECK(status == 400);
+
+    tv::fs::removeAll(dir);
+}
+
 void testListRoots() {
     using namespace tv::files;
     std::string err;
@@ -318,6 +396,7 @@ int main() {
     testDeleteEntries();
     testOpenDownload();
     testBuildArchive();
+    testCopyAndMove();
     testListRoots();
     if (gFailures) {
         std::fprintf(stderr, "%d check(s) failed\n", gFailures);

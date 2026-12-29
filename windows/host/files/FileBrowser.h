@@ -11,6 +11,7 @@ namespace tv::files {
 inline constexpr size_t kMaxListEntries = 5000;
 inline constexpr size_t kMaxDeleteEntries = 128;
 inline constexpr size_t kMaxArchiveEntries = 5000;
+inline constexpr size_t kMaxCopyEntries = 20000;
 inline constexpr uint64_t kMaxArchiveBytes = 256ULL * 1024ULL * 1024ULL;
 inline constexpr size_t kMaxPathBytes = 2048;
 
@@ -71,5 +72,11 @@ HANDLE openDownload(const std::string& utf8Path, std::string& outName, uint64_t&
 // Builds an uncompressed (store) ZIP archive of the given files/folders in memory.
 bool buildArchive(const std::vector<std::string>& utf8Paths, std::string& outZip,
                   std::string* err = nullptr, int* httpStatus = nullptr);
+
+// Copies/moves items into an existing local destination folder, auto-renaming collisions.
+bool copyEntries(const std::vector<std::string>& utf8Paths, const std::string& utf8DestDir, size_t& copiedCount,
+                 std::string* err = nullptr, int* httpStatus = nullptr);
+bool moveEntries(const std::vector<std::string>& utf8Paths, const std::string& utf8DestDir, size_t& movedCount,
+                 std::string* err = nullptr, int* httpStatus = nullptr);
 
 } // namespace tv::files

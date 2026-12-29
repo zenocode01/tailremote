@@ -1,4 +1,4 @@
-export const I18N_VERSION = '5efa7dd4c436';
+export const I18N_VERSION = '03e970afa285';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -204,6 +204,13 @@ const EN_DICT = {
   "files.deletedCount": "Moved {count} item(s) to the Recycle Bin.",
   "files.preparingArchive": "Preparing download\u2026",
   "files.archiveFailed": "Could not prepare the download.",
+  "files.copy": "Copy",
+  "files.cut": "Cut",
+  "files.paste": "Paste",
+  "files.copiedToClipboard": "{count} item(s) ready to paste.",
+  "files.copiedCount": "Copied {count} item(s).",
+  "files.movedCount": "Moved {count} item(s).",
+  "files.working": "Working\u2026",
 };
 
 const packs = Object.create(null);

@@ -111,6 +111,40 @@ void registerFileRoutes(http::Server& srv) {
         reply(res, doc);
     });
 
+    auto transferRoute = [](http::Server& srv, const char* path, bool move) {
+        srv.Post(path, [move](const Req& r, Res& res) {
+            auto bodyDoc = parseBody(r.body);
+            if (!bodyDoc || !bodyDoc.isObject()) return replyError(res, "Invalid JSON body", 400);
+            auto body = bodyDoc.root();
+            auto pathsVal = body["paths"];
+            if (!pathsVal.isArray() || !body["destination"].isString()) {
+                return replyError(res, "Missing paths or destination", 400);
+            }
+            std::vector<std::string> paths;
+            bool valid = true;
+            pathsVal.forEachArray([&](JsonVal item) {
+                if (!item.isString() || paths.size() >= files::kMaxDeleteEntries) {
+                    valid = false;
+                    return;
+                }
+                paths.push_back(item.str());
+            });
+            if (!valid) return replyError(res, "Invalid paths list", 400);
+            size_t count = 0;
+            std::string err;
+            int status = 500;
+            const bool ok = move
+                ? files::moveEntries(paths, body.str("destination"), count, &err, &status)
+                : files::copyEntries(paths, body.str("destination"), count, &err, &status);
+            if (!ok) return replyFilesError(res, err, status);
+            auto doc = MutJsonDoc::object();
+            doc.root().set(move ? "moved" : "copied", count);
+            reply(res, doc);
+        });
+    };
+    transferRoute(srv, "/api/files/copy", false);
+    transferRoute(srv, "/api/files/move", true);
+
     srv.Post("/api/files/archive", [](const Req& r, Res& res) {
         auto bodyDoc = parseBody(r.body);
         if (!bodyDoc || !bodyDoc.isObject()) return replyError(res, "Invalid JSON body", 400);

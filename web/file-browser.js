@@ -103,6 +103,7 @@ export function renderFilePanel({ content, showToast }) {
   let busy = false;
   let uploading = false;
   const selectedPaths = new Set();
+  let clipboard = null;
   const rowActions = [];
   const abort = new AbortController();
 
@@ -128,11 +129,18 @@ export function renderFilePanel({ content, showToast }) {
   const uploadButton = makeButton(t('files.upload'), 'fbAction');
   const downloadSelectedButton = makeButton(t('files.download'), 'fbAction');
   const deleteSelectedButton = makeButton(t('files.delete'), 'fbAction danger');
+  const copyButton = makeButton(t('files.copy'), 'fbAction');
+  const cutButton = makeButton(t('files.cut'), 'fbAction');
+  const pasteButton = makeButton(t('files.paste'), 'fbAction');
   newFolderButton.dataset.fbAction = 'mkdir';
   uploadButton.dataset.fbAction = 'upload';
   downloadSelectedButton.dataset.fbAction = 'downloadSelected';
   deleteSelectedButton.dataset.fbAction = 'deleteSelected';
-  actions.append(selectAllLabel, newFolderButton, uploadButton, downloadSelectedButton, deleteSelectedButton);
+  copyButton.dataset.fbAction = 'copy';
+  cutButton.dataset.fbAction = 'cut';
+  pasteButton.dataset.fbAction = 'paste';
+  actions.append(selectAllLabel, newFolderButton, uploadButton, downloadSelectedButton, deleteSelectedButton,
+    copyButton, cutButton, pasteButton);
 
   const fileInput = el('input');
   fileInput.type = 'file';
@@ -176,6 +184,10 @@ export function renderFilePanel({ content, showToast }) {
     deleteSelectedButton.disabled = !idle || selectedCount === 0;
     downloadSelectedButton.textContent = selectedCount ? `${t('files.download')} (${selectedCount})` : t('files.download');
     deleteSelectedButton.textContent = selectedCount ? `${t('files.delete')} (${selectedCount})` : t('files.delete');
+    copyButton.disabled = !idle || selectedCount === 0;
+    cutButton.disabled = !idle || selectedCount === 0;
+    pasteButton.disabled = !idle || !clipboard || !listing;
+    pasteButton.textContent = clipboard ? `${t('files.paste')} (${clipboard.paths.length})` : t('files.paste');
     for (const button of rowActions) button.disabled = !idle;
     for (const cb of list.querySelectorAll('.fbRowCheck')) cb.disabled = !idle;
   }
@@ -462,6 +474,42 @@ export function renderFilePanel({ content, showToast }) {
     } finally {
       busy = false;
       if (!disposed) syncButtons();
+    }
+  };
+
+  function stageClipboard(mode) {
+    if (busy || uploading) return;
+    const entries = selectedEntries();
+    if (!entries.length) return;
+    clipboard = { mode, paths: entries.map((e) => e.path) };
+    setStatus(t('files.copiedToClipboard', { count: entries.length }));
+    syncButtons();
+  }
+
+  copyButton.onclick = () => stageClipboard('copy');
+  cutButton.onclick = () => stageClipboard('cut');
+
+  pasteButton.onclick = async () => {
+    if (busy || uploading || !clipboard || !listing) return;
+    const job = clipboard;
+    busy = true;
+    syncButtons();
+    setStatus(t('files.working'));
+    try {
+      const result = await api(job.mode === 'copy' ? '/api/files/copy' : '/api/files/move', 'POST', {
+        paths: job.paths,
+        destination: currentPath,
+      });
+      const count = Number(job.mode === 'copy' ? result?.copied : result?.moved) || 0;
+      if (job.mode === 'cut') clipboard = null;
+      setStatus('');
+      busy = false;
+      await loadList(currentPath);
+      if (!disposed) showToast?.(t(job.mode === 'copy' ? 'files.copiedCount' : 'files.movedCount', { count }), 2500);
+    } catch (err) {
+      busy = false;
+      setStatus(describeError(err), true);
+      syncButtons();
     }
   };
 

@@ -184,5 +184,12 @@
   "files.confirmDeleteMany": "将选中的 {count} 项移到回收站？",
   "files.deletedCount": "已将 {count} 项移到回收站。",
   "files.preparingArchive": "正在准备下载…",
-  "files.archiveFailed": "无法准备下载。"
+  "files.archiveFailed": "无法准备下载。",
+  "files.copy": "复制",
+  "files.cut": "剪切",
+  "files.paste": "粘贴",
+  "files.copiedToClipboard": "已准备粘贴 {count} 项。",
+  "files.copiedCount": "已复制 {count} 项。",
+  "files.movedCount": "已移动 {count} 项。",
+  "files.working": "处理中…"
 }
