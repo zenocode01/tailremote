@@ -9,7 +9,9 @@
 namespace tv::files {
 
 inline constexpr size_t kMaxListEntries = 5000;
-inline constexpr size_t kMaxDeleteEntries = 64;
+inline constexpr size_t kMaxDeleteEntries = 128;
+inline constexpr size_t kMaxArchiveEntries = 5000;
+inline constexpr uint64_t kMaxArchiveBytes = 256ULL * 1024ULL * 1024ULL;
 inline constexpr size_t kMaxPathBytes = 2048;
 
 struct Root {
@@ -65,5 +67,9 @@ bool deleteEntries(const std::vector<std::string>& utf8Paths, bool permanent, si
 // Returns an open read handle (ownership passes to the caller) and the leaf name/size.
 HANDLE openDownload(const std::string& utf8Path, std::string& outName, uint64_t& outSize,
                     std::string* err = nullptr, int* httpStatus = nullptr);
+
+// Builds an uncompressed (store) ZIP archive of the given files/folders in memory.
+bool buildArchive(const std::vector<std::string>& utf8Paths, std::string& outZip,
+                  std::string* err = nullptr, int* httpStatus = nullptr);
 
 } // namespace tv::files

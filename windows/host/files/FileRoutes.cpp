@@ -110,6 +110,32 @@ void registerFileRoutes(http::Server& srv) {
         doc.root().set("deleted", deleted);
         reply(res, doc);
     });
+
+    srv.Post("/api/files/archive", [](const Req& r, Res& res) {
+        auto bodyDoc = parseBody(r.body);
+        if (!bodyDoc || !bodyDoc.isObject()) return replyError(res, "Invalid JSON body", 400);
+        auto pathsVal = bodyDoc.root()["paths"];
+        if (!pathsVal.isArray()) return replyError(res, "Missing paths", 400);
+        std::vector<std::string> paths;
+        bool valid = true;
+        pathsVal.forEachArray([&](JsonVal item) {
+            if (!item.isString() || paths.size() >= files::kMaxDeleteEntries) {
+                valid = false;
+                return;
+            }
+            paths.push_back(item.str());
+        });
+        if (!valid) return replyError(res, "Invalid paths list", 400);
+        std::string zip, err;
+        int status = 500;
+        if (!files::buildArchive(paths, zip, &err, &status)) {
+            return replyFilesError(res, err, status);
+        }
+        res.set_header("Content-Disposition", "attachment; filename=\"tailremote-files.zip\"");
+        res.set_header("Cache-Control", "no-store");
+        res.set_header("X-Content-Type-Options", "nosniff");
+        res.set_content(std::move(zip), "application/zip");
+    });
 }
 
 } // namespace tv::host_detail

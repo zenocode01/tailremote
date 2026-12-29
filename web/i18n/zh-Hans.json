@@ -178,5 +178,11 @@
   "files.uploadFailed": "上传失败。",
   "files.networkError": "网络错误。",
   "files.cancelled": "已取消。",
-  "files.requestFailed": "主机无法完成请求。"
+  "files.requestFailed": "主机无法完成请求。",
+  "files.select": "选择",
+  "files.selectAll": "全选",
+  "files.confirmDeleteMany": "将选中的 {count} 项移到回收站？",
+  "files.deletedCount": "已将 {count} 项移到回收站。",
+  "files.preparingArchive": "正在准备下载…",
+  "files.archiveFailed": "无法准备下载。"
 }

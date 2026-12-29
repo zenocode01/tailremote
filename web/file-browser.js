@@ -102,6 +102,7 @@ export function renderFilePanel({ content, showToast }) {
   let currentPath = '';
   let busy = false;
   let uploading = false;
+  const selectedPaths = new Set();
   const rowActions = [];
   const abort = new AbortController();
 
@@ -118,11 +119,20 @@ export function renderFilePanel({ content, showToast }) {
   const chips = el('div', null, 'fbChips');
   const crumbs = el('div', null, 'fbCrumbs');
   const actions = el('div', null, 'fbActions');
+  const selectAllLabel = el('label', null, 'fbSelectAll');
+  const selectAllCheckbox = el('input');
+  selectAllCheckbox.type = 'checkbox';
+  selectAllCheckbox.dataset.fbAction = 'selectAll';
+  selectAllLabel.append(selectAllCheckbox, el('span', t('files.selectAll')));
   const newFolderButton = makeButton(t('files.newFolder'), 'fbAction');
   const uploadButton = makeButton(t('files.upload'), 'fbAction');
+  const downloadSelectedButton = makeButton(t('files.download'), 'fbAction');
+  const deleteSelectedButton = makeButton(t('files.delete'), 'fbAction danger');
   newFolderButton.dataset.fbAction = 'mkdir';
   uploadButton.dataset.fbAction = 'upload';
-  actions.append(newFolderButton, uploadButton);
+  downloadSelectedButton.dataset.fbAction = 'downloadSelected';
+  deleteSelectedButton.dataset.fbAction = 'deleteSelected';
+  actions.append(selectAllLabel, newFolderButton, uploadButton, downloadSelectedButton, deleteSelectedButton);
 
   const fileInput = el('input');
   fileInput.type = 'file';
@@ -144,6 +154,11 @@ export function renderFilePanel({ content, showToast }) {
     status.hidden = !message;
   }
 
+  function selectedEntries() {
+    if (!listing) return [];
+    return listing.entries.filter((e) => selectedPaths.has(e.path));
+  }
+
   function syncButtons() {
     const idle = !busy && !uploading;
     upButton.disabled = !idle || !listing?.parent;
@@ -151,7 +166,18 @@ export function renderFilePanel({ content, showToast }) {
     homeButton.disabled = !idle || !home || currentPath.toLowerCase() === home.toLowerCase();
     newFolderButton.disabled = !idle || !listing;
     uploadButton.disabled = !idle || !listing;
+    const entries = listing?.entries || [];
+    const selectedCount = entries.filter((e) => selectedPaths.has(e.path)).length;
+    selectAllLabel.hidden = entries.length === 0;
+    selectAllCheckbox.disabled = !idle || entries.length === 0;
+    selectAllCheckbox.checked = entries.length > 0 && selectedCount === entries.length;
+    selectAllCheckbox.indeterminate = selectedCount > 0 && selectedCount < entries.length;
+    downloadSelectedButton.disabled = !idle || selectedCount === 0;
+    deleteSelectedButton.disabled = !idle || selectedCount === 0;
+    downloadSelectedButton.textContent = selectedCount ? `${t('files.download')} (${selectedCount})` : t('files.download');
+    deleteSelectedButton.textContent = selectedCount ? `${t('files.delete')} (${selectedCount})` : t('files.delete');
     for (const button of rowActions) button.disabled = !idle;
+    for (const cb of list.querySelectorAll('.fbRowCheck')) cb.disabled = !idle;
   }
 
   function renderRoots() {
@@ -289,7 +315,16 @@ export function renderFilePanel({ content, showToast }) {
       buttons.push(rename, remove);
       rowOps.append(...buttons);
       rowActions.push(...buttons);
-      row.append(main, rowOps);
+      const check = el('input', null, 'fbRowCheck');
+      check.type = 'checkbox';
+      check.checked = selectedPaths.has(entry.path);
+      check.setAttribute('aria-label', t('files.select') + ': ' + entry.name);
+      check.onchange = () => {
+        if (check.checked) selectedPaths.add(entry.path);
+        else selectedPaths.delete(entry.path);
+        syncButtons();
+      };
+      row.append(check, main, rowOps);
       list.append(row);
     }
     if (listing.truncated) list.append(el('div', t('files.truncated'), 'fbNote'));
@@ -313,6 +348,7 @@ export function renderFilePanel({ content, showToast }) {
         truncated: Boolean(data.truncated),
       };
       currentPath = listing.path;
+      selectedPaths.clear();
       setStatus('');
       renderRoots();
       renderCrumbs();
@@ -320,6 +356,7 @@ export function renderFilePanel({ content, showToast }) {
     } catch (err) {
       if (disposed || seq !== loadSeq || err?.name === 'AbortError') return;
       listing = null;
+      selectedPaths.clear();
       currentPath = path || '';
       setStatus(err?.message || t('files.requestFailed'), true);
       renderRoots();
@@ -351,6 +388,82 @@ export function renderFilePanel({ content, showToast }) {
     }
     await loadList(home || roots[0]?.path || '');
   }
+
+  selectAllCheckbox.onchange = () => {
+    if (busy || uploading || !listing) return;
+    if (selectAllCheckbox.checked) {
+      for (const entry of listing.entries) selectedPaths.add(entry.path);
+    } else {
+      selectedPaths.clear();
+    }
+    renderList();
+  };
+
+  deleteSelectedButton.onclick = async () => {
+    if (busy || uploading) return;
+    const entries = selectedEntries();
+    if (!entries.length) return;
+    if (!window.confirm(t('files.confirmDeleteMany', { count: entries.length }))) return;
+    busy = true;
+    syncButtons();
+    try {
+      await api('/api/files/delete', 'POST', { paths: entries.map((e) => e.path) });
+      selectedPaths.clear();
+      setStatus('');
+      busy = false;
+      await loadList(currentPath);
+      if (!disposed) showToast?.(t('files.deletedCount', { count: entries.length }), 2500);
+    } catch (err) {
+      busy = false;
+      setStatus(describeError(err), true);
+      syncButtons();
+    }
+  };
+
+  downloadSelectedButton.onclick = async () => {
+    if (busy || uploading) return;
+    const entries = selectedEntries();
+    if (!entries.length) return;
+    busy = true;
+    syncButtons();
+    setStatus(t('files.preparingArchive'));
+    try {
+      const response = await fetch('/api/files/archive', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paths: entries.map((e) => e.path) }),
+      });
+      if (!response.ok) {
+        let message = t('files.archiveFailed');
+        try {
+          const data = await response.json();
+          if (data?.error) message = localizeError(data.error, data.code, response.status);
+        } catch {}
+        throw new Error(message);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'tailremote-files.zip';
+      link.style.display = 'none';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      if (!disposed) setStatus('');
+    } catch (err) {
+      if (!disposed) {
+        const message = describeError(err);
+        setStatus(message, true);
+        showToast?.(message, 4000);
+      }
+    } finally {
+      busy = false;
+      if (!disposed) syncButtons();
+    }
+  };
 
   newFolderButton.onclick = async () => {
     if (busy || uploading || !listing) return;

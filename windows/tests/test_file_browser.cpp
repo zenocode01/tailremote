@@ -260,6 +260,39 @@ void testOpenDownload() {
     tv::fs::removeAll(dir);
 }
 
+void testBuildArchive() {
+    using namespace tv::files;
+    const std::wstring dir = makeTempDir(L"archive");
+    const std::wstring root = tv::fs::join(dir, L"Root");
+    CHECK(CreateDirectoryW(root.c_str(), nullptr) != 0);
+    CHECK(CreateDirectoryW(tv::fs::join(root, L"sub").c_str(), nullptr) != 0);
+    CHECK(writeAllFile(tv::fs::join(root, L"one.txt"), "abc"));
+    CHECK(writeAllFile(tv::fs::join(root, L"sub\\two.bin"), "0123456789"));
+
+    std::string zip, err;
+    int status = 0;
+    CHECK(buildArchive({tv::i18n::toUtf8(root)}, zip, &err, &status));
+    CHECK(zip.size() > 22);
+    CHECK(zip.rfind("PK\x03\x04", 0) == 0);
+    CHECK(zip.find("PK\x05\x06") != std::string::npos);
+    CHECK(zip.find("Root/one.txt") != std::string::npos);
+    CHECK(zip.find("Root/sub/two.bin") != std::string::npos);
+    CHECK(zip.find("abc") != std::string::npos);
+    CHECK(zip.find("0123456789") != std::string::npos);
+
+    err.clear();
+    status = 0;
+    CHECK(!buildArchive({}, zip, &err, &status));
+    CHECK(status == 400);
+
+    err.clear();
+    status = 0;
+    CHECK(!buildArchive({"C:\\"}, zip, &err, &status));
+    CHECK(status == 400);
+
+    tv::fs::removeAll(dir);
+}
+
 void testListRoots() {
     using namespace tv::files;
     std::string err;
@@ -284,6 +317,7 @@ int main() {
     testMakeDirectoryAndRename();
     testDeleteEntries();
     testOpenDownload();
+    testBuildArchive();
     testListRoots();
     if (gFailures) {
         std::fprintf(stderr, "%d check(s) failed\n", gFailures);

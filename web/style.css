@@ -2047,6 +2047,31 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
   padding: 5px 10px !important;
   border-radius: 8px;
 }
+.fbSelectAll {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--faint);
+  padding: 0 2px;
+  cursor: pointer;
+  user-select: none;
+}
+.fbSelectAll[hidden] {
+  display: none;
+}
+.fbSelectAll input,
+.fbRowCheck {
+  accent-color: var(--accent);
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.fbRowCheck {
+  margin: 0 2px 0 6px;
+  cursor: pointer;
+}
 .fbAction.danger:hover:not(:disabled) {
   background: rgba(239, 68, 68, 0.18) !important;
   border-color: rgba(239, 68, 68, 0.34) !important;

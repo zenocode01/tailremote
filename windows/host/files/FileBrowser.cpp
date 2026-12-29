@@ -7,7 +7,11 @@
 #include <shlobj.h>
 #include <shellapi.h>
 #include <algorithm>
+#include <array>
 #include <cwctype>
+#include <ctime>
+#include <functional>
+#include <unordered_set>
 
 namespace tv::files {
 namespace {
@@ -474,6 +478,268 @@ HANDLE openDownload(const std::string& utf8Path, std::string& outName, uint64_t&
     outSize = static_cast<uint64_t>(sz.QuadPart);
     outName = i18n::toUtf8(fs::filename(path));
     return h;
+}
+
+namespace {
+
+uint32_t zipCrc32(const unsigned char* data, size_t len) {
+    static const std::array<uint32_t, 256> table = [] {
+        std::array<uint32_t, 256> t{};
+        for (uint32_t i = 0; i < 256; ++i) {
+            uint32_t c = i;
+            for (int k = 0; k < 8; ++k) c = (c & 1u) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+            t[i] = c;
+        }
+        return t;
+    }();
+    uint32_t c = 0xFFFFFFFFu;
+    for (size_t i = 0; i < len; ++i) c = table[(c ^ data[i]) & 0xFFu] ^ (c >> 8);
+    return c ^ 0xFFFFFFFFu;
+}
+
+void put16(std::string& out, uint16_t v) {
+    out.push_back(static_cast<char>(v & 0xFF));
+    out.push_back(static_cast<char>((v >> 8) & 0xFF));
+}
+
+void put32(std::string& out, uint32_t v) {
+    out.push_back(static_cast<char>(v & 0xFF));
+    out.push_back(static_cast<char>((v >> 8) & 0xFF));
+    out.push_back(static_cast<char>((v >> 16) & 0xFF));
+    out.push_back(static_cast<char>((v >> 24) & 0xFF));
+}
+
+void dosTimeDate(int64_t mtimeMs, uint16_t& timeOut, uint16_t& dateOut) {
+    timeOut = 0;
+    dateOut = 0;
+    if (mtimeMs <= 0) return;
+    const time_t t = static_cast<time_t>(mtimeMs / 1000);
+    struct tm tmv{};
+    if (localtime_s(&tmv, &t) != 0) return;
+    const int year = tmv.tm_year + 1900;
+    if (year < 1980 || year > 2107) return;
+    dateOut = static_cast<uint16_t>(((year - 1980) << 9) | ((tmv.tm_mon + 1) << 5) | tmv.tm_mday);
+    timeOut = static_cast<uint16_t>((tmv.tm_hour << 11) | (tmv.tm_min << 5) | (tmv.tm_sec / 2));
+}
+
+std::string asciiLower(std::string s) {
+    for (auto& c : s) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return s;
+}
+
+std::string uniqueZipName(std::string name, std::unordered_set<std::string>& used) {
+    if (used.insert(asciiLower(name)).second) return name;
+    const size_t slash = name.find_last_of('/');
+    const size_t dot = name.find_last_of('.');
+    std::string base = name;
+    std::string ext;
+    if (dot != std::string::npos && (slash == std::string::npos || dot > slash)) {
+        base = name.substr(0, dot);
+        ext = name.substr(dot);
+    }
+    for (int i = 1; i < 10000; ++i) {
+        std::string candidate = base + " (" + std::to_string(i) + ")" + ext;
+        if (used.insert(asciiLower(candidate)).second) return candidate;
+    }
+    return name;
+}
+
+struct ArchiveFile {
+    std::wstring path;
+    std::string name;
+    uint64_t size = 0;
+    int64_t mtime = 0;
+};
+
+struct ZipCentralEntry {
+    uint32_t crc = 0;
+    uint32_t size = 0;
+    uint16_t time = 0;
+    uint16_t date = 0;
+    uint32_t offset = 0;
+    std::string name;
+};
+
+} // namespace
+
+bool buildArchive(const std::vector<std::string>& utf8Paths, std::string& outZip,
+                  std::string* err, int* httpStatus) {
+    outZip.clear();
+    transfer_detail::SessionUserImpersonation imp(true);
+    if (!imp.ok) {
+        return fail(err, httpStatus, 500,
+                    imp.error.empty() ? "The active user session is unavailable." : imp.error.c_str());
+    }
+    if (utf8Paths.empty()) return fail(err, httpStatus, 400, "No items selected.");
+    if (utf8Paths.size() > kMaxDeleteEntries) return fail(err, httpStatus, 400, "Too many items selected.");
+
+    std::vector<ArchiveFile> files;
+    uint64_t totalBytes = 0;
+    bool collectFailed = false;
+    std::string collectErr;
+    int collectStatus = 500;
+
+    auto failCollect = [&](int status, const char* msg) {
+        if (!collectFailed) {
+            collectFailed = true;
+            collectStatus = status;
+            collectErr = msg;
+        }
+        return false;
+    };
+
+    auto addFile = [&](const std::wstring& path, const std::wstring& leaf, const std::string& prefix, int64_t mtime) -> bool {
+        uint64_t size = 0;
+        if (!fs::fileSize(path, size)) return failCollect(500, "Could not read a file in the selection.");
+        if (files.size() >= kMaxArchiveEntries) return failCollect(400, "Too many files to download.");
+        if (size > kMaxArchiveBytes - totalBytes) return failCollect(400, "The selection is too large to download as a ZIP.");
+        const std::string leafUtf8 = i18n::toUtf8(leaf);
+        files.push_back({path, prefix.empty() ? leafUtf8 : prefix + "/" + leafUtf8, size, mtime});
+        totalBytes += size;
+        return true;
+    };
+
+    std::function<bool(const std::wstring&, const std::string&, int)> walkDir =
+        [&](const std::wstring& dir, const std::string& prefix, int depth) -> bool {
+            if (depth > 64) return failCollect(400, "The folder tree is too deep.");
+            bool ok = true;
+            const bool listed = fs::forEachDirEntry(dir, [&](const fs::DirEntry& e) -> bool {
+                if (e.isReparsePoint() && e.isDirectory()) return true;
+                const std::string childPrefix = prefix + "/" + i18n::toUtf8(e.name);
+                if (e.isDirectory()) {
+                    ok = walkDir(e.path, childPrefix, depth + 1);
+                    return ok;
+                }
+                ok = addFile(e.path, e.name, prefix, fileTimeToUnixMs(e.lastWriteTime));
+                return ok;
+            });
+            if (!ok || collectFailed) return false;
+            if (!listed) return failCollect(GetLastError() == ERROR_ACCESS_DENIED ? 403 : 500, "Could not read a folder in the selection.");
+            return true;
+        };
+
+    for (const auto& utf8 : utf8Paths) {
+        std::wstring path;
+        std::string pathErr;
+        if (!normalizeLocalPath(utf8, path, &pathErr)) {
+            return fail(err, httpStatus, 400, pathErr.empty() ? "Invalid path." : pathErr.c_str());
+        }
+        if (fs::isRootPath(path)) return fail(err, httpStatus, 400, "Drive roots cannot be downloaded.");
+        const DWORD attrs = GetFileAttributesW(path.c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES) {
+            return failWin(err, httpStatus, GetLastError(), "The item was not found.");
+        }
+        const std::wstring leaf = fs::filename(path);
+        if ((attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+            if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+                return fail(err, httpStatus, 400, "Links cannot be downloaded.");
+            }
+            if (!walkDir(path, i18n::toUtf8(leaf), 0)) {
+                return fail(err, httpStatus, collectStatus, collectErr.empty() ? "Could not read the selection." : collectErr.c_str());
+            }
+        } else {
+            if (!addFile(path, leaf, "", fileTimeToUnixMs([&] {
+                    WIN32_FILE_ATTRIBUTE_DATA data{};
+                    GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data);
+                    return data.ftLastWriteTime;
+                }()))) {
+                return fail(err, httpStatus, collectStatus, collectErr.empty() ? "Could not read the selection." : collectErr.c_str());
+            }
+        }
+        if (collectFailed) {
+            return fail(err, httpStatus, collectStatus, collectErr.empty() ? "Could not read the selection." : collectErr.c_str());
+        }
+    }
+
+    std::unordered_set<std::string> usedNames;
+    std::string zip;
+    std::vector<ZipCentralEntry> central;
+    central.reserve(files.size());
+    for (const auto& f : files) {
+        HANDLE h = CreateFileW(f.path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                               nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return fail(err, httpStatus, 500, "Could not read a file in the selection.");
+        LARGE_INTEGER sz{};
+        if (!GetFileSizeEx(h, &sz) || sz.QuadPart < 0 || static_cast<uint64_t>(sz.QuadPart) > kMaxArchiveBytes) {
+            CloseHandle(h);
+            return fail(err, httpStatus, 500, "Could not read a file in the selection.");
+        }
+        const size_t size = static_cast<size_t>(sz.QuadPart);
+        std::string data(size, '\0');
+        size_t done = 0;
+        bool readOk = true;
+        while (done < size) {
+            DWORD got = 0;
+            DWORD want = static_cast<DWORD>(std::min<size_t>(size - done, 1u << 20));
+            if (!ReadFile(h, data.data() + done, want, &got, nullptr) || got == 0) {
+                readOk = false;
+                break;
+            }
+            done += got;
+        }
+        CloseHandle(h);
+        if (!readOk) return fail(err, httpStatus, 500, "Could not read a file in the selection.");
+
+        const std::string name = uniqueZipName(f.name, usedNames);
+        const uint32_t crc = zipCrc32(reinterpret_cast<const unsigned char*>(data.data()), data.size());
+        uint16_t timeField = 0, dateField = 0;
+        dosTimeDate(f.mtime, timeField, dateField);
+        ZipCentralEntry cd;
+        cd.crc = crc;
+        cd.size = static_cast<uint32_t>(data.size());
+        cd.time = timeField;
+        cd.date = dateField;
+        cd.offset = static_cast<uint32_t>(zip.size());
+        cd.name = name;
+        put32(zip, 0x04034b50u);
+        put16(zip, 20);
+        put16(zip, 0x0800);
+        put16(zip, 0);
+        put16(zip, timeField);
+        put16(zip, dateField);
+        put32(zip, crc);
+        put32(zip, cd.size);
+        put32(zip, cd.size);
+        put16(zip, static_cast<uint16_t>(name.size()));
+        put16(zip, 0);
+        zip.append(name);
+        zip.append(data);
+        central.push_back(std::move(cd));
+    }
+    const uint32_t cdOffset = static_cast<uint32_t>(zip.size());
+    for (const auto& cd : central) {
+        put32(zip, 0x02014b50u);
+        put16(zip, 20);
+        put16(zip, 20);
+        put16(zip, 0x0800);
+        put16(zip, 0);
+        put16(zip, cd.time);
+        put16(zip, cd.date);
+        put32(zip, cd.crc);
+        put32(zip, cd.size);
+        put32(zip, cd.size);
+        put16(zip, static_cast<uint16_t>(cd.name.size()));
+        put16(zip, 0);
+        put16(zip, 0);
+        put16(zip, 0);
+        put16(zip, 0);
+        put32(zip, 0);
+        put32(zip, cd.offset);
+        zip.append(cd.name);
+    }
+    const uint32_t cdSize = static_cast<uint32_t>(zip.size()) - cdOffset;
+    put32(zip, 0x06054b50u);
+    put16(zip, 0);
+    put16(zip, 0);
+    put16(zip, static_cast<uint16_t>(central.size()));
+    put16(zip, static_cast<uint16_t>(central.size()));
+    put32(zip, cdSize);
+    put32(zip, cdOffset);
+    put16(zip, 0);
+    outZip = std::move(zip);
+    return true;
 }
 
 } // namespace tv::files

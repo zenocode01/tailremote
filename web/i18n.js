@@ -1,4 +1,4 @@
-export const I18N_VERSION = '689efcb966c3';
+export const I18N_VERSION = '5efa7dd4c436';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -198,6 +198,12 @@ const EN_DICT = {
   "files.networkError": "Network error.",
   "files.cancelled": "Cancelled.",
   "files.requestFailed": "The host could not complete the request.",
+  "files.select": "Select",
+  "files.selectAll": "Select all",
+  "files.confirmDeleteMany": "Move {count} selected items to the Recycle Bin?",
+  "files.deletedCount": "Moved {count} item(s) to the Recycle Bin.",
+  "files.preparingArchive": "Preparing download\u2026",
+  "files.archiveFailed": "Could not prepare the download.",
 };
 
 const packs = Object.create(null);
