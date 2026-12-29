@@ -23,6 +23,7 @@ struct Peer {
     bool canWake = false;
     std::string mac;
     std::string lastSeen;
+    bool uiCapable = true;
     bool operator==(const Peer &) const = default;
 };
 struct DirectAddress {
@@ -224,7 +225,7 @@ inline std::optional<tv::JsonDoc> startHostUpdateInstall(bool relaunchPanel, DWO
     return doc;
 }
 inline std::optional<std::vector<Peer>> discover(bool refresh = false) {
-    const wchar_t *path = refresh ? L"/api/peers?refresh=1" : L"/api/peers";
+    const wchar_t *path = refresh ? L"/api/peers?all=1&refresh=1" : L"/api/peers?all=1";
     const std::wstring headers = originHeader();
     tv::http::RequestOptions opts;
     opts.method = L"GET";
@@ -257,8 +258,10 @@ inline std::optional<std::vector<Peer>> discover(bool refresh = false) {
         bool canWake = p.boolean("canWake", false);
         std::string mac = p.str("mac");
         std::string lastSeen = p.str("lastSeen");
+        const bool uiCapable = p.boolean("uiCapable", true);
         out.push_back({wide(p.str("name", p.str("dns"))), dns, std::move(url), latencyMs, p.str("networkPath"),
-                       std::move(dtype), viewing, std::move(idStr), available, canWake, std::move(mac), std::move(lastSeen)});
+                       std::move(dtype), viewing, std::move(idStr), available, canWake, std::move(mac), std::move(lastSeen),
+                       uiCapable});
     });
     return out;
 }

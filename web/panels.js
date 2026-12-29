@@ -507,11 +507,12 @@ export function installPanels({
     disposeFiles = browser.dispose;
   };
 
-  $('terminalButton').onclick = () => {
+  function openTerminalPanel(startCommand = '') {
     if (!openPanel(t('toolbar.terminal'), $('terminalButton'), 'terminal')) return;
-    const terminal = renderTerminalPanel({ content });
+    const terminal = renderTerminalPanel({ content, startCommand });
     disposeTerminal = terminal.dispose;
-  };
+  }
+  $('terminalButton').onclick = () => openTerminalPanel();
 
   $('powerButton').onclick = () => {
     if (!openPanel(t('toolbar.power'), $('powerButton'), 'power')) return;
@@ -536,6 +537,7 @@ export function installPanels({
       subscribeRtcStats,
       getLatestRtcStats,
       closePanel,
+      onOpenTerminal: (command) => openTerminalPanel(command),
     });
     syncDataSaverUi = streamPanel.syncDataSaverUi;
     disposeStream = streamPanel.dispose;

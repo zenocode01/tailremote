@@ -51,7 +51,9 @@ void registerPeersRoute(http::Server& server, HostState& state, std::function<vo
                    .set("os", p.os)
                    .set("url", p.url.empty() ? (p.dns.empty() ? std::string() : ("https://" + p.dns + ":7443")) : p.url)
                    .set("deviceType", p.deviceType.empty() ? "laptop" : p.deviceType)
+                   .set("os", p.os)
                    .set("available", p.available)
+                   .set("uiCapable", p.uiCapable)
                    .set("canWake", !p.lan.empty())
                    .set("viewing", p.viewing);
                 if (!p.lan.empty()) {
@@ -67,9 +69,29 @@ void registerPeersRoute(http::Server& server, HostState& state, std::function<vo
             reply(res, outDoc);
         };
         if (!online) return writePeers({}, true);
-        if (r.get_param_value("all") == "1") return writePeers(peers, true);
-
         const bool refresh = r.has_param("refresh") && r.get_param_value("refresh") == "1";
+        if (r.get_param_value("all") == "1") {
+            const auto verified = state.peerCache.get(peers, refresh);
+            std::vector<TailnetPeer> merged = peers;
+            for (auto& p : merged) {
+                bool found = false;
+                for (const auto& v : verified) {
+                    const bool sameId = !p.id.empty() && p.id == v.id;
+                    const bool sameDns = !p.dns.empty() && p.dns == v.dns;
+                    if (sameId || sameDns) {
+                        p = v;
+                        p.uiCapable = true;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    p.uiCapable = false;
+                    p.viewing = false;
+                }
+            }
+            return writePeers(merged, true);
+        }
         writePeers(state.peerCache.get(peers, refresh), true);
     });
 }

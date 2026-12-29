@@ -241,10 +241,11 @@ class MiniTerminal {
   }
 }
 
-export function renderTerminalPanel({ content }) {
+export function renderTerminalPanel({ content, startCommand = '' }) {
   let disposed = false;
   let sessionId = '';
   let offset = 0;
+  let startTimer = null;
   let inputChain = Promise.resolve();
   const abort = new AbortController();
   const decoder = new TextDecoder('utf-8');
@@ -366,6 +367,12 @@ export function renderTerminalPanel({ content }) {
       if (!sessionId) throw new Error(t('terminal.failed'));
       setStatus('');
       screen.focus();
+      if (startCommand) {
+        startTimer = setTimeout(() => {
+          startTimer = null;
+          if (!disposed && sessionId) sendText(startCommand + '\r');
+        }, 700);
+      }
       void poll();
     } catch (err) {
       if (disposed || err?.name === 'AbortError') return;
@@ -377,6 +384,8 @@ export function renderTerminalPanel({ content }) {
     if (disposed) return;
     disposed = true;
     abort.abort();
+    if (startTimer) clearTimeout(startTimer);
+    startTimer = null;
     const id = sessionId;
     sessionId = '';
     if (id) {

@@ -235,5 +235,7 @@
   "panel.devicesUnavailable": "通过 Tailscale 连接时才能显示设备列表。",
   "panel.deviceOnline": "在线",
   "panel.deviceOffline": "离线",
-  "panel.openDevice": "打开"
+  "panel.openDevice": "打开",
+  "panel.openTerminal": "终端",
+  "panel.terminalOnly": "仅终端"
 }

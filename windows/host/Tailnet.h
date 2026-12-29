@@ -251,6 +251,7 @@ struct TailnetPeer {
     bool active = false;
     bool available = true;
     bool viewing = false;
+    bool uiCapable = true;
     std::optional<int> latencyMs;
     std::string networkPath;
     std::vector<std::string> ips;

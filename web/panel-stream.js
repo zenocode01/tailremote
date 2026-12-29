@@ -59,6 +59,7 @@ export function renderStreamPanel({
   subscribeRtcStats,
   getLatestRtcStats,
   closePanel,
+  onOpenTerminal,
 }) {
   const prefs = getPrefs();
   const modeRow = segmentedField(
@@ -291,7 +292,7 @@ export function renderStreamPanel({
   content.append(el('p', t('panel.devices'), 'sub'));
   content.append(el('p', t('panel.devicesDesc'), 'sub'));
   content.append(devicesBox);
-  api('/api/peers?all=1').then((peers) => {
+  api('/api/peers?all=1&refresh=1').then((peers) => {
     devicesBox.replaceChildren();
     if (!Array.isArray(peers) || peers.length === 0) {
       devicesBox.append(el('p', t('panel.devicesEmpty'), 'sub'));
@@ -301,16 +302,26 @@ export function renderStreamPanel({
       const row = el('div', null, 'streamDeviceRow');
       const info = el('div', null, 'streamDeviceInfo');
       info.append(el('span', peer.name || peer.dns || peer.id || 'Device', 'streamDeviceName'));
-      const meta = [peer.os, peer.available ? t('panel.deviceOnline') : t('panel.deviceOffline')]
-        .filter(Boolean).join(' \u00b7 ');
+      const metaParts = [peer.os, peer.available ? t('panel.deviceOnline') : t('panel.deviceOffline')];
+      if (peer.uiCapable === false) metaParts.push(t('panel.terminalOnly'));
+      const meta = metaParts.filter(Boolean).join(' \u00b7 ');
       info.append(el('span', meta, 'streamDeviceMeta'));
       row.append(info);
-      if (peer.url) {
+      if (peer.uiCapable !== false && peer.url) {
         const link = el('a', t('panel.openDevice'), 'streamDeviceOpen');
         link.href = peer.url;
         link.target = '_blank';
         link.rel = 'noopener';
         row.append(link);
+      } else if (peer.dns || peer.name) {
+        const term = el('button', t('panel.openTerminal'), 'streamDeviceOpen');
+        term.type = 'button';
+        term.onclick = () => {
+          const host = peer.dns || peer.name;
+          closePanel?.();
+          onOpenTerminal?.('ssh ' + host);
+        };
+        row.append(term);
       }
       devicesBox.append(row);
     }

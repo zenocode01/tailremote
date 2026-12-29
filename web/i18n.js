@@ -1,4 +1,4 @@
-export const I18N_VERSION = 'e485517e07b4';
+export const I18N_VERSION = '01727e6cbf4e';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -122,6 +122,8 @@ const EN_DICT = {
   "panel.deviceOnline": "Online",
   "panel.deviceOffline": "Offline",
   "panel.openDevice": "Open",
+  "panel.openTerminal": "Terminal",
+  "panel.terminalOnly": "Terminal only",
   "panel.streamModeDesc": "Sharp image with best smoothness when possible. Data Saver uses less bandwidth.",
   "panel.statsHud": "Stats HUD",
   "panel.off": "Off",
