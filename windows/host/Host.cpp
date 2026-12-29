@@ -67,6 +67,7 @@ void registerPeersRoute(http::Server& server, HostState& state, std::function<vo
             reply(res, outDoc);
         };
         if (!online) return writePeers({}, true);
+        if (r.get_param_value("all") == "1") return writePeers(peers, true);
 
         const bool refresh = r.has_param("refresh") && r.get_param_value("refresh") == "1";
         writePeers(state.peerCache.get(peers, refresh), true);

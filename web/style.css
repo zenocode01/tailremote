@@ -2157,6 +2157,51 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
   gap: 8px;
   min-width: 0;
 }
+.streamDevices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.streamDeviceRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.streamDeviceInfo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.streamDeviceName {
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.streamDeviceMeta {
+  font-size: 11px;
+  color: var(--faint);
+}
+.streamDeviceOpen {
+  flex: none;
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: rgba(96, 165, 250, 0.18);
+  color: var(--accent-ink);
+  text-decoration: none;
+}
+.streamDeviceOpen:hover {
+  background: rgba(96, 165, 250, 0.28);
+  text-decoration: none;
+}
 .fbBar,
 .fbActions,
 .fbChips,

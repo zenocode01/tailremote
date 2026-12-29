@@ -286,6 +286,38 @@ export function renderStreamPanel({
   content.append(el('p', t('panel.privacyDesc'), 'sub'));
   api('/api/privacy').then((res) => syncPrivacyRow(Boolean(res?.enabled))).catch(() => {});
 
+  const devicesBox = el('div', null, 'streamDevices');
+  content.append(el('div', null, 'panelDivider'));
+  content.append(el('p', t('panel.devices'), 'sub'));
+  content.append(el('p', t('panel.devicesDesc'), 'sub'));
+  content.append(devicesBox);
+  api('/api/peers?all=1').then((peers) => {
+    devicesBox.replaceChildren();
+    if (!Array.isArray(peers) || peers.length === 0) {
+      devicesBox.append(el('p', t('panel.devicesEmpty'), 'sub'));
+      return;
+    }
+    for (const peer of peers) {
+      const row = el('div', null, 'streamDeviceRow');
+      const info = el('div', null, 'streamDeviceInfo');
+      info.append(el('span', peer.name || peer.dns || peer.id || 'Device', 'streamDeviceName'));
+      const meta = [peer.os, peer.available ? t('panel.deviceOnline') : t('panel.deviceOffline')]
+        .filter(Boolean).join(' \u00b7 ');
+      info.append(el('span', meta, 'streamDeviceMeta'));
+      row.append(info);
+      if (peer.url) {
+        const link = el('a', t('panel.openDevice'), 'streamDeviceOpen');
+        link.href = peer.url;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        row.append(link);
+      }
+      devicesBox.append(row);
+    }
+  }).catch(() => {
+    devicesBox.replaceChildren(el('p', t('panel.devicesUnavailable'), 'sub'));
+  });
+
   return {
     syncDataSaverUi,
     dispose() {

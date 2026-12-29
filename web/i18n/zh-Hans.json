@@ -228,5 +228,12 @@
   "power.sent": "请求已发送。",
   "power.requestFailed": "无法完成电源操作。",
   "panel.privacyMode": "隐私模式",
-  "panel.privacyDesc": "远程控制时让主机本地屏幕黑屏。"
+  "panel.privacyDesc": "远程控制时让主机本地屏幕黑屏。",
+  "panel.devices": "设备",
+  "panel.devicesDesc": "打开 Tailscale 网络中的其他设备。",
+  "panel.devicesEmpty": "没有找到其他设备。",
+  "panel.devicesUnavailable": "通过 Tailscale 连接时才能显示设备列表。",
+  "panel.deviceOnline": "在线",
+  "panel.deviceOffline": "离线",
+  "panel.openDevice": "打开"
 }

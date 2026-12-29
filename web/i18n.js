@@ -1,4 +1,4 @@
-export const I18N_VERSION = '991ed3f91710';
+export const I18N_VERSION = 'e485517e07b4';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -115,6 +115,13 @@ const EN_DICT = {
   "panel.dataSaver": "Data Saver",
   "panel.privacyMode": "Privacy mode",
   "panel.privacyDesc": "Black out the host screen while you control it remotely.",
+  "panel.devices": "Devices",
+  "panel.devicesDesc": "Open TailRemote on another device in your tailnet.",
+  "panel.devicesEmpty": "No other devices found.",
+  "panel.devicesUnavailable": "Device list is available when connected over Tailscale.",
+  "panel.deviceOnline": "Online",
+  "panel.deviceOffline": "Offline",
+  "panel.openDevice": "Open",
   "panel.streamModeDesc": "Sharp image with best smoothness when possible. Data Saver uses less bandwidth.",
   "panel.statsHud": "Stats HUD",
   "panel.off": "Off",
