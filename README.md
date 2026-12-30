@@ -42,6 +42,21 @@
 
 <br />
 
+## Fork Enhancements
+
+This fork ([`zenocode01/tailremote`](https://github.com/zenocode01/tailremote)) keeps the upstream 0.5 MB native host and WebRTC stack, and adds Windows-host productivity tools plus hardening on top of [`LewisOrton/tailremote`](https://github.com/LewisOrton/tailremote):
+
+- **File manager panel** - Browse local drives and the user profile, search folders, preview text and images, multi-select with copy/cut/paste, rename, Recycle Bin delete, folder upload with a queue/progress/cancel, and ZIP downloads (including empty folders).
+- **Built-in web terminal** - ConPTY PowerShell terminal with live output, window resize support, retry after transient connection errors, and execution as the active console user when the host runs as a service.
+- **Power controls** - Lock, sleep, restart, and shutdown from the web panel with confirmation, privilege verification, error reporting, and button locking after shutdown/restart requests.
+- **Privacy mode** - Full-screen black overlay on every monitor, excluded from screen capture, toggled from the stream panel, and automatically cleared when the last remote session ends.
+- **Tailnet devices** - Native "My Devices" panel and web stream panel list all tailnet peers, distinguish TailRemote UI hosts from terminal-only machines, open SSH for online terminal-only devices using `~/.ssh/config` (aliases, `HostName`, `Host *` defaults, user, port, and identity), show offline state with Wake-on-LAN where available, and skip SSH for Android/iOS devices.
+- **Hardening & polish** - Validated and escaped SSH arguments, offline peers no longer advertise UI/terminal capabilities, symlink-safe downloads, rollback on partial copy/move failures, per-user service-mode actions, shared front-end helpers, and translations for all new UI strings across all eight locales.
+
+> Fork additions currently target the **Windows host** and the shared web UI; the upstream macOS and Linux hosts are unchanged.
+
+<br />
+
 ## Real-World Benchmark
 
 <div align="center">
