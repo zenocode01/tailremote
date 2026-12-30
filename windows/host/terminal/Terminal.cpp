@@ -26,6 +26,7 @@ constexpr size_t kMaxBufferBytes = 256 * 1024;
 struct Session {
     std::string id;
     HPCON hpc = nullptr;
+    std::mutex hpcMutex;
     HANDLE proc = nullptr;
     HANDLE inputWrite = nullptr;
     std::thread reader;
@@ -76,9 +77,12 @@ void destroySession(const std::shared_ptr<Session>& s) {
         alreadyExited = s->exited;
     }
     if (!alreadyExited && s->proc) TerminateProcess(s->proc, 0);
-    if (s->hpc) {
-        ClosePseudoConsole(s->hpc);
-        s->hpc = nullptr;
+    {
+        std::lock_guard lock(s->hpcMutex);
+        if (s->hpc) {
+            ClosePseudoConsole(s->hpc);
+            s->hpc = nullptr;
+        }
     }
     if (s->reader.joinable()) s->reader.join();
     if (s->proc) {
@@ -98,6 +102,7 @@ std::string makeId() {
         }
         return out;
     }
+    std::lock_guard lock(gMutex);
     return "term-" + std::to_string(GetTickCount64()) + "-" + std::to_string(++gSeq);
 }
 
@@ -107,6 +112,7 @@ bool createSession(int cols, int rows, std::string& outId, std::string* err, int
     if (cols < 20 || cols > 400) cols = 80;
     if (rows < 5 || rows > 200) rows = 24;
 
+    std::vector<std::shared_ptr<Session>> expired;
     {
         std::lock_guard lock(gMutex);
         const uint64_t now = GetTickCount64();
@@ -117,9 +123,8 @@ bool createSession(int cols, int rows, std::string& outId, std::string* err, int
                 prune = it->second->exited && now - it->second->exitedAt > 120000;
             }
             if (prune) {
-                auto s = it->second;
+                expired.push_back(it->second);
                 it = gSessions.erase(it);
-                destroySession(s);
             } else {
                 ++it;
             }
@@ -129,6 +134,7 @@ bool createSession(int cols, int rows, std::string& outId, std::string* err, int
             return false;
         }
     }
+    for (const auto& s : expired) destroySession(s);
 
     HANDLE inRead = nullptr, inWrite = nullptr, outRead = nullptr, outWrite = nullptr;
     auto closePair = [&] {
@@ -160,8 +166,10 @@ bool createSession(int cols, int rows, std::string& outId, std::string* err, int
     InitializeProcThreadAttributeList(nullptr, 1, 0, &attrSize);
     std::vector<BYTE> attrBuf(attrSize);
     auto* attrList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attrBuf.data());
-    if (attrSize == 0 || !InitializeProcThreadAttributeList(attrList, 1, 0, &attrSize) ||
+    const bool attrInitialized = attrSize > 0 && InitializeProcThreadAttributeList(attrList, 1, 0, &attrSize);
+    if (!attrInitialized ||
         !UpdateProcThreadAttribute(attrList, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, hpc, sizeof(hpc), nullptr, nullptr)) {
+        if (attrInitialized) DeleteProcThreadAttributeList(attrList);
         ClosePseudoConsole(hpc);
         if (inWrite) CloseHandle(inWrite);
         if (outRead) CloseHandle(outRead);
@@ -276,7 +284,12 @@ bool resizeSession(const std::string& id, int cols, int rows, std::string* err, 
         fail(err, httpStatus, 400, "Invalid terminal size.");
         return false;
     }
-    if (s->hpc && FAILED(ResizePseudoConsole(s->hpc, COORD{static_cast<SHORT>(cols), static_cast<SHORT>(rows)}))) {
+    std::lock_guard lock(s->hpcMutex);
+    if (s->closing.load() || !s->hpc) {
+        fail(err, httpStatus, 409, "Terminal session has ended.");
+        return false;
+    }
+    if (FAILED(ResizePseudoConsole(s->hpc, COORD{static_cast<SHORT>(cols), static_cast<SHORT>(rows)}))) {
         fail(err, httpStatus, 500, "Could not resize terminal.");
         return false;
     }

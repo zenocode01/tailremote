@@ -17,6 +17,7 @@ const ACTIONS = [
 
 export function renderPowerPanel({ content }) {
   let busy = false;
+  let locked = false;
   let current = null;
   const root = el('div', null, 'power');
   const grid = el('div', null, 'powerGrid');
@@ -41,7 +42,7 @@ export function renderPowerPanel({ content }) {
   }
 
   function sync() {
-    for (const b of grid.querySelectorAll('button')) b.disabled = busy;
+    for (const b of grid.querySelectorAll('button')) b.disabled = busy || locked;
   }
 
   async function perform(action) {
@@ -53,9 +54,7 @@ export function renderPowerPanel({ content }) {
       await api('/api/power', 'POST', { action });
       closeConfirm();
       setStatus(t('power.sent'));
-      if (action === 'shutdown' || action === 'restart') {
-        for (const b of grid.querySelectorAll('button')) b.disabled = true;
-      }
+      if (action === 'shutdown' || action === 'restart') locked = true;
     } catch (err) {
       setStatus(err?.message || t('power.requestFailed'), true);
     } finally {
@@ -65,7 +64,7 @@ export function renderPowerPanel({ content }) {
   }
 
   function openConfirm(action) {
-    if (busy) return;
+    if (busy || locked) return;
     current = action;
     setStatus('');
     confirmBox.replaceChildren();

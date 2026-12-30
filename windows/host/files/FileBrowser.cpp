@@ -580,11 +580,11 @@ bool isSameOrChildPath(const std::wstring& child, const std::wstring& parent) {
     return p.back() == L'\\' || c[p.size()] == L'\\';
 }
 
-std::wstring uniqueChildPath(const std::wstring& dir, const std::wstring& leaf) {
+std::wstring uniqueChildPath(const std::wstring& dir, const std::wstring& leaf, bool isDir) {
     std::wstring candidate = fs::join(dir, leaf);
     if (GetFileAttributesW(candidate.c_str()) == INVALID_FILE_ATTRIBUTES) return candidate;
-    const std::wstring stem = fs::stem(leaf);
-    const std::wstring ext = fs::extension(leaf);
+    const std::wstring stem = isDir ? leaf : fs::stem(leaf);
+    const std::wstring ext = isDir ? std::wstring() : fs::extension(leaf);
     for (int i = 1; i < 10000; ++i) {
         candidate = fs::join(dir, stem + L" (" + std::to_wstring(i) + L")" + ext);
         if (GetFileAttributesW(candidate.c_str()) == INVALID_FILE_ATTRIBUTES) return candidate;
@@ -730,7 +730,7 @@ bool transferEntries(const std::vector<std::string>& utf8Paths, const std::strin
         if (!move && isDir && (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
             return fail(err, httpStatus, 400, "Links cannot be copied.");
         }
-        const std::wstring target = uniqueChildPath(destDir, fs::filename(src));
+        const std::wstring target = uniqueChildPath(destDir, fs::filename(src), isDir);
         if (target.empty()) return fail(err, httpStatus, 400, "Could not find an available name in the destination folder.");
 
         if (move) {

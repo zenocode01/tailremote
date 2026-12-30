@@ -334,6 +334,7 @@ export function renderTerminalPanel({ content, startCommand = '' }) {
         const result = await api('/api/terminal/output?id=' + encodeURIComponent(sessionId) + '&after=' + offset,
           'GET', undefined, { signal: abort.signal });
         if (disposed) return;
+        if (result.dropped) term.clearAll();
         if (result.data) {
           const text = decoder.decode(base64ToBytes(result.data), { stream: true });
           term.feed(text);
@@ -344,10 +345,12 @@ export function renderTerminalPanel({ content, startCommand = '' }) {
           setStatus(t('terminal.exited'));
           return;
         }
+        setStatus('');
       } catch (err) {
         if (disposed || err?.name === 'AbortError') return;
         setStatus(err?.message || t('terminal.failed'), true);
-        return;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        continue;
       }
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }

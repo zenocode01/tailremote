@@ -577,6 +577,7 @@ export function renderFilePanel({ content, showToast }) {
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ paths: entries.map((e) => e.path) }),
+        signal: abort.signal,
       });
       if (!response.ok) {
         let message = t('files.archiveFailed');
@@ -598,7 +599,7 @@ export function renderFilePanel({ content, showToast }) {
       setTimeout(() => URL.revokeObjectURL(url), 30000);
       if (!disposed) setStatus('');
     } catch (err) {
-      if (!disposed) {
+      if (!disposed && err?.name !== 'AbortError') {
         const message = describeError(err);
         setStatus(message, true);
         showToast?.(message, 4000);
@@ -686,7 +687,7 @@ export function renderFilePanel({ content, showToast }) {
         : job.status === 'done' ? t('files.uploaded')
         : `${pct}%`;
       const label = el('span', labelText, 'fbQPct');
-      const action = makeButton(job.status === 'error' ? t('files.dismiss') : t('files.cancel'), 'fbQBtn');
+      const action = makeButton((job.status === 'queued' || job.status === 'uploading') ? t('files.cancel') : t('files.dismiss'), 'fbQBtn');
       if (job.status === 'queued' || job.status === 'uploading') {
         action.onclick = () => {
           if (job.status === 'queued') {

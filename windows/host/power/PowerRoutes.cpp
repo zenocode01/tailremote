@@ -39,6 +39,9 @@ void registerPowerRoutes(http::Server& srv) {
             replyEmpty(res);
             return;
         }
+        if (action == "sleep" || action == "shutdown" || action == "restart") {
+            if (!enableShutdownPrivilege()) return replyError(res, "Could not enable shutdown privilege.", 500);
+        }
         if (action == "sleep") {
             std::thread([] {
                 Sleep(500);
@@ -51,7 +54,6 @@ void registerPowerRoutes(http::Server& srv) {
             const bool restart = action == "restart";
             std::thread([restart] {
                 Sleep(800);
-                if (!enableShutdownPrivilege()) return;
                 ExitWindowsEx(restart ? EWX_REBOOT : EWX_POWEROFF,
                               SHTDN_REASON_MAJOR_APPLICATION | SHTDN_REASON_MINOR_OTHER | SHTDN_REASON_FLAG_PLANNED);
             }).detach();

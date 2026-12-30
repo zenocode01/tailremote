@@ -6,6 +6,8 @@
 #include "Firewall.h"
 #include "I18n.h"
 #include "Service.h"
+#include "transfer/TransferInternal.h"
+#include <shlobj.h>
 #include "SettingsStore.h"
 #include "VirtualDisplay.h"
 #include "WinFs.h"
@@ -35,8 +37,15 @@ JsonDoc parseBody(const std::string& text) {
     return JsonDoc::parse(text);
 }
 struct SshConfigMatch {
+    std::vector<std::string> aliases;
     std::string hostName, user, identity;
     int port = 0;
+    bool wildcard = false;
+};
+
+struct SshConfigData {
+    std::vector<SshConfigMatch> blocks;
+    SshConfigMatch defaults;
 };
 
 std::string lowerAscii(std::string s) {
@@ -44,18 +53,45 @@ std::string lowerAscii(std::string s) {
     return s;
 }
 
-std::vector<SshConfigMatch> loadSshConfig() {
-    std::vector<SshConfigMatch> out;
-    wchar_t profile[MAX_PATH]{};
-    if (GetEnvironmentVariableW(L"USERPROFILE", profile, ARRAYSIZE(profile)) == 0) return out;
+std::string trimAscii(std::string s) {
+    const size_t a = s.find_first_not_of(" \t\r\n");
+    if (a == std::string::npos) return {};
+    const size_t b = s.find_last_not_of(" \t\r\n");
+    return s.substr(a, b - a + 1);
+}
+
+SshConfigData loadSshConfig() {
+    SshConfigData result;
+    std::wstring profile;
+    {
+        transfer_detail::SessionUserImpersonation imp(true);
+        PWSTR p = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Profile, 0, nullptr, &p)) && p) {
+            profile.assign(p);
+            CoTaskMemFree(p);
+        }
+    }
+    if (profile.empty()) {
+        wchar_t buf[MAX_PATH]{};
+        if (GetEnvironmentVariableW(L"USERPROFILE", buf, ARRAYSIZE(buf)) == 0) return result;
+        profile = buf;
+    }
     const std::string profileUtf8 = i18n::toUtf8(profile);
-    const std::wstring path = std::wstring(profile) + L"\\.ssh\\config";
+    const std::wstring path = profile + L"\\.ssh\\config";
     std::ifstream in(path);
-    if (!in) return out;
+    if (!in) return result;
     SshConfigMatch cur;
     bool inHost = false, anyOption = false;
     auto flush = [&] {
-        if (inHost && (anyOption || !cur.hostName.empty())) out.push_back(cur);
+        if (inHost && (anyOption || !cur.aliases.empty())) {
+            if (cur.wildcard) {
+                if (result.defaults.user.empty()) result.defaults.user = cur.user;
+                if (result.defaults.identity.empty()) result.defaults.identity = cur.identity;
+                if (result.defaults.port == 0) result.defaults.port = cur.port;
+            } else {
+                result.blocks.push_back(cur);
+            }
+        }
         cur = {};
         anyOption = false;
     };
@@ -64,22 +100,21 @@ std::vector<SshConfigMatch> loadSshConfig() {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         const size_t first = line.find_first_not_of(" \t");
         if (first == std::string::npos || line[first] == '#') continue;
-        std::string lowered = lowerAscii(line.substr(first));
+        const std::string lowered = lowerAscii(line.substr(first));
         const bool isHost = lowered.rfind("host ", 0) == 0 || lowered.rfind("host\t", 0) == 0;
         if (isHost) {
             flush();
-            const std::string rest = line.substr(first + 4);
-            std::istringstream ss(rest);
+            std::istringstream ss(line.substr(first + 4));
             std::string alias;
-            bool wildcardOnly = true;
+            bool anyAlias = false, wildcardOnly = true;
             while (ss >> alias) {
-                if (alias.find('*') == std::string::npos && alias.find('?') == std::string::npos && !alias.empty()) {
-                    cur.hostName = alias;
-                    wildcardOnly = false;
-                    break;
-                }
+                anyAlias = true;
+                if (alias.find('*') != std::string::npos || alias.find('?') != std::string::npos) continue;
+                cur.aliases.push_back(alias);
+                wildcardOnly = false;
             }
-            inHost = !wildcardOnly;
+            cur.wildcard = anyAlias && wildcardOnly;
+            inHost = anyAlias;
             continue;
         }
         if (!inHost) continue;
@@ -87,48 +122,63 @@ std::vector<SshConfigMatch> loadSshConfig() {
         std::string key, val;
         ss >> key;
         std::getline(ss, val);
-        const size_t vstart = val.find_first_not_of(" \t");
-        if (vstart == std::string::npos) continue;
-        val = val.substr(vstart);
-        if (!val.empty() && val.back() == '\r') val.pop_back();
+        val = trimAscii(val);
+        if (val.empty()) continue;
         const std::string k = lowerAscii(key);
         if (k == "hostname") { cur.hostName = val; anyOption = true; }
         else if (k == "user") { cur.user = val; anyOption = true; }
         else if (k == "port") { cur.port = std::atoi(val.c_str()); anyOption = true; }
         else if (k == "identityfile" && cur.identity.empty()) {
             std::string id = val;
-            if (id.rfind("~/", 0) == 0 || id.rfind("~\\", 0) == 0) {
-                id = profileUtf8 + "\\" + id.substr(2);
-            }
+            if (id.rfind("~/", 0) == 0 || id.rfind("~\\", 0) == 0) id = profileUtf8 + "\\" + id.substr(2);
             for (auto& c : id) if (c == '/') c = '\\';
             cur.identity = std::move(id);
             anyOption = true;
         }
     }
     flush();
-    return out;
+    return result;
 }
 
 void applySshConfig(std::vector<TailnetPeer>& peers) {
-    const auto cfg = loadSshConfig();
+    const SshConfigData cfg = loadSshConfig();
+    auto apply = [](TailnetPeer& p, const SshConfigMatch& c) {
+        if (p.sshUser.empty() && !c.user.empty()) p.sshUser = c.user;
+        if (p.sshIdentity.empty() && !c.identity.empty()) p.sshIdentity = c.identity;
+        if (p.sshPort == 0 && c.port > 0) p.sshPort = c.port;
+    };
     for (auto& p : peers) {
-        if (!p.online) continue;
+        if (!p.online) {
+            p.uiCapable = false;
+            p.terminalCapable = false;
+            p.sshUser.clear();
+            p.sshIdentity.clear();
+            p.sshPort = 0;
+            continue;
+        }
         const std::string os = lowerAscii(p.os);
-        if (os == "android" || os == "ios") continue;
+        if (os == "android" || os == "ios") {
+            p.terminalCapable = false;
+            continue;
+        }
         const std::string dns = lowerAscii(p.dns);
-        for (const auto& c : cfg) {
-            const std::string ch = lowerAscii(c.hostName);
-            bool match = !dns.empty() && !ch.empty() && ch == dns;
-            if (!match) {
-                for (const auto& ip : p.ips) {
-                    if (lowerAscii(ip) == ch) { match = true; break; }
+        auto matches = [&](const std::string& value) {
+            const std::string v = lowerAscii(value);
+            if (v.empty()) return false;
+            if (!dns.empty() && v == dns) return true;
+            for (const auto& ip : p.ips) if (lowerAscii(ip) == v) return true;
+            return false;
+        };
+        for (const auto& c : cfg.blocks) {
+            bool hit = matches(c.hostName);
+            if (!hit) {
+                for (const auto& alias : c.aliases) {
+                    if (matches(alias)) { hit = true; break; }
                 }
             }
-            if (!match) continue;
-            if (p.sshUser.empty() && !c.user.empty()) p.sshUser = c.user;
-            if (p.sshIdentity.empty() && !c.identity.empty()) p.sshIdentity = c.identity;
-            if (p.sshPort == 0 && c.port > 0) p.sshPort = c.port;
+            if (hit) apply(p, c);
         }
+        apply(p, cfg.defaults);
         if (p.sshUser.empty() && os == "linux") p.sshUser = "ubuntu";
         p.terminalCapable = !p.sshUser.empty();
     }
@@ -155,7 +205,6 @@ void registerPeersRoute(http::Server& server, HostState& state, std::function<vo
                    .set("os", p.os)
                    .set("url", p.url.empty() ? (p.dns.empty() ? std::string() : ("https://" + p.dns + ":7443")) : p.url)
                    .set("deviceType", p.deviceType.empty() ? "laptop" : p.deviceType)
-                   .set("os", p.os)
                    .set("available", p.available)
                    .set("uiCapable", p.uiCapable)
                    .set("terminalCapable", p.terminalCapable)
@@ -191,6 +240,7 @@ void registerPeersRoute(http::Server& server, HostState& state, std::function<vo
                     if (sameId || sameDns) {
                         p = v;
                         p.uiCapable = true;
+                        p.available = p.online;
                         found = true;
                         break;
                     }
@@ -682,6 +732,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             }
             if (hasSessions != powerActive) {
                 powerActive = hasSessions;
+                if (!powerActive) setPrivacyEnabled(false);
                 if (powerActive) {
                     transfer.syncSequence();
                     if (!test) updaterMgr.checkIfStale(resolvedLanguage(), skippedUpdateVersion());

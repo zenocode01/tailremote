@@ -275,7 +275,7 @@ export function renderStreamPanel({
         const res = await api('/api/privacy', 'POST', { enabled: value === 'on' });
         syncPrivacyRow(Boolean(res?.enabled));
       } catch {
-        syncPrivacyRow(false);
+        api('/api/privacy').then((res) => syncPrivacyRow(Boolean(res?.enabled))).catch(() => {});
       }
     },
   );
@@ -307,21 +307,24 @@ export function renderStreamPanel({
       const meta = metaParts.filter(Boolean).join(' \u00b7 ');
       info.append(el('span', meta, 'streamDeviceMeta'));
       row.append(info);
-      if (peer.uiCapable !== false && peer.url) {
+      if (peer.available !== false && peer.uiCapable !== false && peer.url) {
         const link = el('a', t('panel.openDevice'), 'streamDeviceOpen');
         link.href = peer.url;
         link.target = '_blank';
         link.rel = 'noopener';
         row.append(link);
-      } else if (peer.uiCapable === false && peer.terminalCapable !== false && (peer.dns || peer.name)) {
+      } else if (peer.available !== false && peer.uiCapable === false && peer.terminalCapable !== false && (peer.dns || peer.name)) {
         const term = el('button', t('panel.openTerminal'), 'streamDeviceOpen');
         term.type = 'button';
         term.onclick = () => {
           const host = peer.dns || peer.name;
+          if (!host) return;
+          const q = (v) => "'" + String(v).replace(/'/g, "''") + "'";
           const parts = ['ssh'];
-          if (peer.sshPort && peer.sshPort !== 22) parts.push('-p', String(peer.sshPort));
-          if (peer.sshIdentity) parts.push('-i', '"' + peer.sshIdentity + '"');
-          parts.push(peer.sshUser ? `${peer.sshUser}@${host}` : host);
+          if (peer.sshPort && peer.sshPort !== 22) parts.push('-p', String(Number(peer.sshPort) || 22));
+          if (peer.sshIdentity) parts.push('-i', q(peer.sshIdentity));
+          const user = /^[A-Za-z0-9._-]+$/.test(peer.sshUser || '') ? `${peer.sshUser}@` : '';
+          parts.push(q(user + host));
           closePanel?.();
           onOpenTerminal?.(parts.join(' '));
         };

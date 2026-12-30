@@ -421,21 +421,34 @@ void connectPeer(size_t i) {
     if (!peers[i].uiCapable) {
         if (!peers[i].terminalCapable) return;
         const std::wstring host = peers[i].dns.empty() ? peers[i].name : peers[i].dns;
-        if (!host.empty()) {
+        auto safeToken = [](const std::wstring& s) {
+            if (s.empty()) return false;
+            for (wchar_t c : s) {
+                if ((c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9')) continue;
+                if (c == L'.' || c == L'-' || c == L'_' || c == L':' || c == L'@') continue;
+                return false;
+            }
+            return true;
+        };
+        const std::wstring user = wide(peers[i].sshUser);
+        if (safeToken(host) && (user.empty() || safeToken(user))) {
             std::wstring cmd = L"/k ssh";
             if (peers[i].sshPort > 0 && peers[i].sshPort != 22) cmd += L" -p " + std::to_wstring(peers[i].sshPort);
-            if (!peers[i].sshIdentity.empty()) cmd += L" -i \"" + wide(peers[i].sshIdentity) + L"\"";
+            const std::wstring identity = wide(peers[i].sshIdentity);
+            if (!identity.empty() && identity.find_first_of(L"\"&|<>^%!\r\n") == std::wstring::npos) {
+                cmd += L" -i \"" + identity + L"\"";
+            }
             cmd += L" ";
-            if (!peers[i].sshUser.empty()) cmd += wide(peers[i].sshUser) + L"@";
+            if (!user.empty()) cmd += user + L"@";
             cmd += host;
-            if (cmd.size() > 0 && (INT_PTR)ShellExecuteW(window, L"open", L"cmd.exe", cmd.c_str(), nullptr, SW_SHOWNORMAL) > 32) {
+            if ((INT_PTR)ShellExecuteW(window, L"open", L"cmd.exe", cmd.c_str(), nullptr, SW_SHOWNORMAL) > 32) {
                 armCooldown(1500);
                 return;
             }
-            MessageBoxW(window, T(tv::i18n::Key::ErrOpenBrowser).c_str(), T(tv::i18n::Key::AppTitle).c_str(),
-                        MB_ICONWARNING);
-            return;
         }
+        MessageBoxW(window, T(tv::i18n::Key::ErrOpenBrowser).c_str(), T(tv::i18n::Key::AppTitle).c_str(),
+                    MB_ICONWARNING);
+        return;
     }
     if (focusExistingPeerWindow(peers[i].name)) {
         armCooldown(600);
