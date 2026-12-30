@@ -1,14 +1,8 @@
 import { api } from './api.js';
+import { el, statusWriter } from './dom.js';
 import { localizeError, t } from './i18n.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-
-function el(tag, text, css) {
-  const node = document.createElement(tag);
-  if (text !== undefined && text !== null) node.textContent = text;
-  if (css) node.className = css;
-  return node;
-}
 
 function makeButton(text, css = '') {
   const button = el('button', text, css);
@@ -195,11 +189,7 @@ export function renderFilePanel({ content, showToast }) {
   root.append(nav, chips, crumbs, searchInput, actions, fileInput, folderInput, uploadQueue, preview, status, list, menu);
   content.append(root);
 
-  function setStatus(message, isError = false) {
-    status.textContent = message || '';
-    status.classList.toggle('error', Boolean(isError));
-    status.hidden = !message;
-  }
+  const setStatus = statusWriter(status);
 
   function selectedEntries() {
     if (!listing) return [];
@@ -639,7 +629,12 @@ export function renderFilePanel({ content, showToast }) {
       busy = false;
       if (searchQuery) resetSearch();
       await loadList(destination === currentPath ? currentPath : destination);
-      if (!disposed) showToast?.(t(job.mode === 'copy' ? 'files.copiedCount' : 'files.movedCount', { count }), 2500);
+      if (!disposed) {
+        const message = count === 0
+          ? t('files.alreadyInFolder')
+          : t(job.mode === 'copy' ? 'files.copiedCount' : 'files.movedCount', { count });
+        showToast?.(message, 2500);
+      }
     } catch (err) {
       busy = false;
       setStatus(describeError(err), true);
@@ -877,6 +872,10 @@ export function renderFilePanel({ content, showToast }) {
     const ext = (entry.name.includes('.') ? entry.name.split('.').pop() : '').toLowerCase();
     const url = '/api/files/download?path=' + encodeURIComponent(entry.path);
     if (IMAGE_EXTS.has(ext)) {
+      if (Number(entry.size) > 20 * 1024 * 1024) {
+        body.textContent = t('files.previewUnavailable');
+        return;
+      }
       const img = el('img');
       img.alt = entry.name;
       img.onerror = () => {

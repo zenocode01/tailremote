@@ -8,6 +8,20 @@ void replyFilesError(Res& res, const std::string& err, int status) {
     replyError(res, err.empty() ? "Could not complete the request." : err, status);
 }
 
+bool parsePaths(JsonVal body, std::vector<std::string>& paths) {
+    auto pathsVal = body["paths"];
+    if (!pathsVal.isArray()) return false;
+    bool valid = true;
+    pathsVal.forEachArray([&](JsonVal item) {
+        if (!item.isString() || paths.size() >= files::kMaxSelectionEntries) {
+            valid = false;
+            return;
+        }
+        paths.push_back(item.str());
+    });
+    return valid && !paths.empty();
+}
+
 } // namespace
 
 void registerFileRoutes(http::Server& srv) {
@@ -112,18 +126,8 @@ void registerFileRoutes(http::Server& srv) {
         auto bodyDoc = parseBody(r.body);
         if (!bodyDoc || !bodyDoc.isObject()) return replyError(res, "Invalid JSON body", 400);
         auto body = bodyDoc.root();
-        auto pathsVal = body["paths"];
-        if (!pathsVal.isArray()) return replyError(res, "Missing paths", 400);
         std::vector<std::string> paths;
-        bool valid = true;
-        pathsVal.forEachArray([&](JsonVal item) {
-            if (!item.isString() || paths.size() >= files::kMaxDeleteEntries) {
-                valid = false;
-                return;
-            }
-            paths.push_back(item.str());
-        });
-        if (!valid) return replyError(res, "Invalid paths list", 400);
+        if (!parsePaths(body, paths)) return replyError(res, "Invalid paths list", 400);
         size_t deleted = 0;
         std::string err;
         int status = 500;
@@ -140,20 +144,11 @@ void registerFileRoutes(http::Server& srv) {
             auto bodyDoc = parseBody(r.body);
             if (!bodyDoc || !bodyDoc.isObject()) return replyError(res, "Invalid JSON body", 400);
             auto body = bodyDoc.root();
-            auto pathsVal = body["paths"];
-            if (!pathsVal.isArray() || !body["destination"].isString()) {
+            if (!body["destination"].isString()) {
                 return replyError(res, "Missing paths or destination", 400);
             }
             std::vector<std::string> paths;
-            bool valid = true;
-            pathsVal.forEachArray([&](JsonVal item) {
-                if (!item.isString() || paths.size() >= files::kMaxDeleteEntries) {
-                    valid = false;
-                    return;
-                }
-                paths.push_back(item.str());
-            });
-            if (!valid) return replyError(res, "Invalid paths list", 400);
+            if (!parsePaths(body, paths)) return replyError(res, "Invalid paths list", 400);
             size_t count = 0;
             std::string err;
             int status = 500;
@@ -172,18 +167,8 @@ void registerFileRoutes(http::Server& srv) {
     srv.Post("/api/files/archive", [](const Req& r, Res& res) {
         auto bodyDoc = parseBody(r.body);
         if (!bodyDoc || !bodyDoc.isObject()) return replyError(res, "Invalid JSON body", 400);
-        auto pathsVal = bodyDoc.root()["paths"];
-        if (!pathsVal.isArray()) return replyError(res, "Missing paths", 400);
         std::vector<std::string> paths;
-        bool valid = true;
-        pathsVal.forEachArray([&](JsonVal item) {
-            if (!item.isString() || paths.size() >= files::kMaxDeleteEntries) {
-                valid = false;
-                return;
-            }
-            paths.push_back(item.str());
-        });
-        if (!valid) return replyError(res, "Invalid paths list", 400);
+        if (!parsePaths(bodyDoc.root(), paths)) return replyError(res, "Invalid paths list", 400);
         std::string zip, err;
         int status = 500;
         if (!files::buildArchive(paths, zip, &err, &status)) {

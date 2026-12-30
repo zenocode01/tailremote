@@ -1,6 +1,7 @@
 #include "Terminal.h"
 #include "HostInternal.h"
-#include <cstdlib>
+#include <charconv>
+#include <system_error>
 
 namespace tv::host_detail {
 namespace {
@@ -86,7 +87,14 @@ void registerTerminalRoutes(http::Server& srv) {
         const std::string id = r.get_param_value("id");
         uint64_t after = 0;
         const std::string afterStr = r.get_param_value("after");
-        if (!afterStr.empty()) after = std::strtoull(afterStr.c_str(), nullptr, 10);
+        if (!afterStr.empty()) {
+            unsigned long long parsed = 0;
+            const char* begin = afterStr.data();
+            const char* end = begin + afterStr.size();
+            const auto [ptr, ec] = std::from_chars(begin, end, parsed);
+            if (ec != std::errc{} || ptr != end) return replyError(res, "Invalid output offset.", 400);
+            after = static_cast<uint64_t>(parsed);
+        }
         terminal::OutputChunk chunk;
         std::string err;
         int status = 500;

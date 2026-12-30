@@ -1,5 +1,6 @@
 import { api } from './api.js';
 import { copyTextToClipboard } from './clipboard-data.js';
+import { el, statusWriter } from './dom.js';
 import { t } from './i18n.js';
 import { canSwapCtrlCmd } from './input.js';
 
@@ -12,13 +13,6 @@ export function formatNetworkPath(path) {
     return region ? 'DERP (' + region + ')' : 'DERP';
   }
   return '';
-}
-
-export function el(tag, text, css) {
-  const n = document.createElement(tag);
-  if (text) n.textContent = text;
-  if (css) n.className = css;
-  return n;
 }
 
 export function segmentedField(parent, label, choices, selected, onChange) {
@@ -61,6 +55,7 @@ export function renderStreamPanel({
   closePanel,
   onOpenTerminal,
 }) {
+  const abort = new AbortController();
   const prefs = getPrefs();
   const modeRow = segmentedField(
     content,
@@ -272,10 +267,13 @@ export function renderStreamPanel({
     'off',
     async (value) => {
       try {
-        const res = await api('/api/privacy', 'POST', { enabled: value === 'on' });
+        const res = await api('/api/privacy', 'POST', { enabled: value === 'on' }, { signal: abort.signal });
         syncPrivacyRow(Boolean(res?.enabled));
-      } catch {
-        api('/api/privacy').then((res) => syncPrivacyRow(Boolean(res?.enabled))).catch(() => {});
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+        api('/api/privacy', 'GET', undefined, { signal: abort.signal })
+          .then((res) => syncPrivacyRow(Boolean(res?.enabled)))
+          .catch(() => {});
       }
     },
   );
@@ -285,14 +283,21 @@ export function renderStreamPanel({
     if (privacyButtons[1]) privacyButtons[1].setAttribute('aria-pressed', String(on));
   }
   content.append(el('p', t('panel.privacyDesc'), 'sub'));
-  api('/api/privacy').then((res) => syncPrivacyRow(Boolean(res?.enabled))).catch(() => {});
+  api('/api/privacy', 'GET', undefined, { signal: abort.signal })
+    .then((res) => syncPrivacyRow(Boolean(res?.enabled)))
+    .catch(() => {});
 
   const devicesBox = el('div', null, 'streamDevices');
+  const devicesStatus = el('p', '', 'sub');
+  devicesStatus.setAttribute('role', 'status');
+  devicesStatus.hidden = true;
+  const setDevicesStatus = statusWriter(devicesStatus);
   content.append(el('div', null, 'panelDivider'));
   content.append(el('p', t('panel.devices'), 'sub'));
   content.append(el('p', t('panel.devicesDesc'), 'sub'));
-  content.append(devicesBox);
-  api('/api/peers?all=1&refresh=1').then((peers) => {
+  content.append(devicesBox, devicesStatus);
+  api('/api/peers?all=1&refresh=1', 'GET', undefined, { signal: abort.signal }).then((peers) => {
+    if (abort.signal.aborted) return;
     devicesBox.replaceChildren();
     if (!Array.isArray(peers) || peers.length === 0) {
       devicesBox.append(el('p', t('panel.devicesEmpty'), 'sub'));
@@ -329,16 +334,42 @@ export function renderStreamPanel({
           onOpenTerminal?.(parts.join(' '));
         };
         row.append(term);
+      } else if (peer.available === false && peer.canWake && peer.mac) {
+        const wake = el('button', t('panel.wake'), 'streamDeviceOpen');
+        wake.type = 'button';
+        wake.onclick = async () => {
+          if (wake.disabled) return;
+          wake.disabled = true;
+          wake.textContent = t('panel.waking');
+          setDevicesStatus('');
+          try {
+            const body = { mac: peer.mac };
+            if (peer.broadcast) body.broadcast = peer.broadcast;
+            await api('/api/wake', 'POST', body, { signal: abort.signal });
+            if (abort.signal.aborted) return;
+            setDevicesStatus(t('panel.wakeSent'));
+            wake.disabled = false;
+            wake.textContent = t('panel.wake');
+          } catch (err) {
+            if (err?.name === 'AbortError') return;
+            wake.disabled = false;
+            wake.textContent = t('panel.wake');
+            setDevicesStatus(t('panel.wakeFailed'), true);
+          }
+        };
+        row.append(wake);
       }
       devicesBox.append(row);
     }
-  }).catch(() => {
+  }).catch((err) => {
+    if (err?.name === 'AbortError') return;
     devicesBox.replaceChildren(el('p', t('panel.devicesUnavailable'), 'sub'));
   });
 
   return {
     syncDataSaverUi,
     dispose() {
+      abort.abort();
       stopStats?.();
       stopStats = null;
       clearTimeout(relayCopyTimer);

@@ -1,12 +1,6 @@
 import { api } from './api.js';
+import { el, statusWriter } from './dom.js';
 import { t } from './i18n.js';
-
-function el(tag, text, css) {
-  const node = document.createElement(tag);
-  if (text !== undefined && text !== null) node.textContent = text;
-  if (css) node.className = css;
-  return node;
-}
 
 const ACTIONS = [
   { id: 'lock', icon: 'M5.5 7V5.25a2.5 2.5 0 0 1 5 0V7M3.75 7h8.5v6.25h-8.5V7Z', danger: false },
@@ -18,7 +12,9 @@ const ACTIONS = [
 export function renderPowerPanel({ content }) {
   let busy = false;
   let locked = false;
+  let disposed = false;
   let current = null;
+  const abort = new AbortController();
   const root = el('div', null, 'power');
   const grid = el('div', null, 'powerGrid');
   const confirmBox = el('div', null, 'powerConfirm');
@@ -28,11 +24,7 @@ export function renderPowerPanel({ content }) {
   root.append(grid, confirmBox, status);
   content.append(root);
 
-  function setStatus(message, isError = false) {
-    status.textContent = message || '';
-    status.classList.toggle('error', Boolean(isError));
-    status.hidden = !message;
-  }
+  const setStatus = statusWriter(status);
 
   function closeConfirm() {
     current = null;
@@ -46,20 +38,22 @@ export function renderPowerPanel({ content }) {
   }
 
   async function perform(action) {
-    if (busy) return;
+    if (busy || disposed || locked) return;
     busy = true;
     sync();
     setStatus(t('power.sending'));
     try {
-      await api('/api/power', 'POST', { action });
+      await api('/api/power', 'POST', { action }, { signal: abort.signal });
+      if (disposed) return;
       closeConfirm();
       setStatus(t('power.sent'));
       if (action === 'shutdown' || action === 'restart') locked = true;
     } catch (err) {
+      if (disposed || err?.name === 'AbortError') return;
       setStatus(err?.message || t('power.requestFailed'), true);
     } finally {
       busy = false;
-      sync();
+      if (!disposed) sync();
     }
   }
 
@@ -108,6 +102,8 @@ export function renderPowerPanel({ content }) {
 
   return {
     dispose() {
+      disposed = true;
+      abort.abort();
       busy = false;
       current = null;
     },

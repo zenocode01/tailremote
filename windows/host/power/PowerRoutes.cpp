@@ -1,9 +1,12 @@
 #include "HostInternal.h"
+#include "transfer/TransferInternal.h"
 #include <windows.h>
 #include <powrprof.h>
 #include <algorithm>
 #include <cctype>
+#include <string>
 #include <thread>
+#include <vector>
 
 namespace tv::host_detail {
 namespace {
@@ -26,6 +29,30 @@ bool enableShutdownPrivilege() {
     return ok && err == ERROR_SUCCESS;
 }
 
+bool lockDesktop() {
+    bool isSystem = false;
+    transfer_detail::isLocalSystemProcess(isSystem);
+    if (!isSystem) return LockWorkStation() != FALSE;
+    HANDLE token = transfer_detail::querySessionUserToken();
+    if (!token) return false;
+    wchar_t sysDir[MAX_PATH]{};
+    GetSystemDirectoryW(sysDir, ARRAYSIZE(sysDir));
+    const std::wstring exe = std::wstring(sysDir) + L"\\rundll32.exe";
+    std::wstring cmd = L"\"" + exe + L"\" user32.dll,LockWorkStation";
+    std::vector<wchar_t> buf(cmd.begin(), cmd.end());
+    buf.push_back(L'\0');
+    STARTUPINFOW si{sizeof(si)};
+    si.lpDesktop = const_cast<LPWSTR>(L"winsta0\\default");
+    PROCESS_INFORMATION pi{};
+    const BOOL ok = CreateProcessAsUserW(token, exe.c_str(), buf.data(), nullptr, nullptr, FALSE,
+                                         CREATE_UNICODE_ENVIRONMENT, nullptr, nullptr, &si, &pi);
+    CloseHandle(token);
+    if (!ok) return false;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
+}
+
 } // namespace
 
 void registerPowerRoutes(http::Server& srv) {
@@ -35,7 +62,7 @@ void registerPowerRoutes(http::Server& srv) {
         std::string action = doc.root().str("action");
         for (auto& c : action) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         if (action == "lock") {
-            if (!LockWorkStation()) return replyError(res, "Could not lock the desktop.", 500);
+            if (!lockDesktop()) return replyError(res, "Could not lock the desktop.", 500);
             replyEmpty(res);
             return;
         }

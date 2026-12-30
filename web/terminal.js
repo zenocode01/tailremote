@@ -1,16 +1,10 @@
 import { api } from './api.js';
+import { el, statusWriter } from './dom.js';
 import { t } from './i18n.js';
 
 const COLS = 80;
 const ROWS = 24;
 const POLL_MS = 70;
-
-function el(tag, text, css) {
-  const node = document.createElement(tag);
-  if (text !== undefined && text !== null) node.textContent = text;
-  if (css) node.className = css;
-  return node;
-}
 
 function bytesToBase64(bytes) {
   let bin = '';
@@ -38,6 +32,18 @@ class MiniTerminal {
 
   blankRow() {
     return Array(this.cols).fill(' ');
+  }
+
+  resize(cols, rows) {
+    const next = Array.from({ length: rows }, () => Array(cols).fill(' '));
+    for (let r = 0; r < Math.min(rows, this.rows); r++) {
+      for (let c = 0; c < Math.min(cols, this.cols); c++) next[r][c] = this.grid[r][c] || ' ';
+    }
+    this.cols = cols;
+    this.rows = rows;
+    this.grid = next;
+    this.row = Math.min(this.row, rows - 1);
+    this.col = Math.min(this.col, cols - 1);
   }
 
   lineFeed() {
@@ -246,6 +252,7 @@ export function renderTerminalPanel({ content, startCommand = '' }) {
   let sessionId = '';
   let offset = 0;
   let startTimer = null;
+  let resizeTimer = null;
   let inputChain = Promise.resolve();
   const abort = new AbortController();
   const decoder = new TextDecoder('utf-8');
@@ -264,16 +271,40 @@ export function renderTerminalPanel({ content, startCommand = '' }) {
   root.append(status, screen, cmd);
   content.append(root);
 
-  function setStatus(message, isError = false) {
-    status.textContent = message || '';
-    status.classList.toggle('error', Boolean(isError));
-    status.hidden = !message;
-  }
+  const setStatus = statusWriter(status);
 
   function renderScreen() {
     screen.textContent = term.render();
     screen.scrollTop = screen.scrollHeight;
   }
+
+  function computeSize() {
+    const width = screen.clientWidth || 640;
+    const height = screen.clientHeight || 220;
+    const cols = Math.max(20, Math.min(200, Math.floor((width - 16) / 7.2)));
+    const rows = Math.max(5, Math.min(80, Math.floor((height - 16) / 16.2)));
+    return { cols, rows };
+  }
+
+  async function syncSize() {
+    if (!sessionId || disposed) return;
+    const { cols, rows } = computeSize();
+    if (cols === term.cols && rows === term.rows) return;
+    term.resize(cols, rows);
+    renderScreen();
+    try {
+      await api('/api/terminal/resize', 'POST', { id: sessionId, cols, rows }, { signal: abort.signal });
+    } catch {}
+  }
+
+  function onWindowResize() {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      resizeTimer = null;
+      void syncSize();
+    }, 200);
+  }
+  window.addEventListener('resize', onWindowResize);
 
   function sendBytes(bytes) {
     if (!sessionId || disposed || !bytes || bytes.length === 0) return;
@@ -358,7 +389,9 @@ export function renderTerminalPanel({ content, startCommand = '' }) {
 
   async function init() {
     try {
-      const created = await api('/api/terminal/create', 'POST', { cols: COLS, rows: ROWS }, { signal: abort.signal });
+      const initialSize = computeSize();
+      term.resize(initialSize.cols, initialSize.rows);
+      const created = await api('/api/terminal/create', 'POST', initialSize, { signal: abort.signal });
       if (disposed) {
         if (created?.id) fetch('/api/terminal/close', {
           method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
@@ -387,6 +420,9 @@ export function renderTerminalPanel({ content, startCommand = '' }) {
     if (disposed) return;
     disposed = true;
     abort.abort();
+    window.removeEventListener('resize', onWindowResize);
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = null;
     if (startTimer) clearTimeout(startTimer);
     startTimer = null;
     const id = sessionId;

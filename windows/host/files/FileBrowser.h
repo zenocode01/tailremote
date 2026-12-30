@@ -9,7 +9,7 @@
 namespace tv::files {
 
 inline constexpr size_t kMaxListEntries = 5000;
-inline constexpr size_t kMaxDeleteEntries = 128;
+inline constexpr size_t kMaxSelectionEntries = 128;
 inline constexpr size_t kMaxArchiveEntries = 5000;
 inline constexpr size_t kMaxCopyEntries = 20000;
 inline constexpr uint64_t kMaxArchiveBytes = 256ULL * 1024ULL * 1024ULL;

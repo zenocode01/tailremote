@@ -6,7 +6,10 @@
 #endif
 #include <windows.h>
 #include <objbase.h>
+#include <shlobj.h>
+#include <userenv.h>
 #include "Terminal.h"
+#include "transfer/TransferInternal.h"
 #include <atomic>
 #include <map>
 #include <memory>
@@ -195,9 +198,33 @@ bool createSession(int cols, int rows, std::string& outId, std::string* err, int
     si.StartupInfo.cb = sizeof(si);
     si.lpAttributeList = attrList;
     PROCESS_INFORMATION pi{};
-    const BOOL started = CreateProcessW(nullptr, cmdBuf.data(), nullptr, nullptr, FALSE,
-                                        EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT, nullptr,
-                                        cwd.empty() ? nullptr : cwd.c_str(), &si.StartupInfo, &pi);
+    BOOL started = FALSE;
+    bool isSystem = false;
+    transfer_detail::isLocalSystemProcess(isSystem);
+    if (isSystem) {
+        HANDLE token = transfer_detail::querySessionUserToken();
+        if (token) {
+            LPVOID envBlock = nullptr;
+            std::wstring userCwd;
+            PWSTR profile = nullptr;
+            if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Profile, 0, token, &profile)) && profile) {
+                userCwd.assign(profile);
+                CoTaskMemFree(profile);
+            }
+            if (CreateEnvironmentBlock(&envBlock, token, FALSE)) {
+                si.StartupInfo.lpDesktop = const_cast<LPWSTR>(L"winsta0\\default");
+                started = CreateProcessAsUserW(token, nullptr, cmdBuf.data(), nullptr, nullptr, FALSE,
+                                               EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT, envBlock,
+                                               userCwd.empty() ? nullptr : userCwd.c_str(), &si.StartupInfo, &pi);
+                DestroyEnvironmentBlock(envBlock);
+            }
+            CloseHandle(token);
+        }
+    } else {
+        started = CreateProcessW(nullptr, cmdBuf.data(), nullptr, nullptr, FALSE,
+                                 EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT, nullptr,
+                                 cwd.empty() ? nullptr : cwd.c_str(), &si.StartupInfo, &pi);
+    }
     DeleteProcThreadAttributeList(attrList);
     if (!started) {
         ClosePseudoConsole(hpc);

@@ -1,4 +1,4 @@
-export const I18N_VERSION = '01727e6cbf4e';
+export const I18N_VERSION = 'b2a4388e5dc2';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -124,6 +124,10 @@ const EN_DICT = {
   "panel.openDevice": "Open",
   "panel.openTerminal": "Terminal",
   "panel.terminalOnly": "Terminal only",
+  "panel.wake": "Wake",
+  "panel.waking": "Waking…",
+  "panel.wakeSent": "Wake request sent.",
+  "panel.wakeFailed": "Could not wake the device.",
   "panel.streamModeDesc": "Sharp image with best smoothness when possible. Data Saver uses less bandwidth.",
   "panel.statsHud": "Stats HUD",
   "panel.off": "Off",
@@ -223,6 +227,7 @@ const EN_DICT = {
   "files.copiedToClipboard": "{count} item(s) ready to paste.",
   "files.copiedCount": "Copied {count} item(s).",
   "files.movedCount": "Moved {count} item(s).",
+  "files.alreadyInFolder": "Already in that folder.",
   "files.working": "Working\u2026",
   "files.uploadFolder": "Upload folder",
   "files.uploaded": "Done",

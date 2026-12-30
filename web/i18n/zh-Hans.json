@@ -237,5 +237,10 @@
   "panel.deviceOffline": "离线",
   "panel.openDevice": "打开",
   "panel.openTerminal": "终端",
-  "panel.terminalOnly": "仅终端"
+  "panel.terminalOnly": "仅终端",
+  "files.alreadyInFolder": "已在目标文件夹中。",
+  "panel.wake": "唤醒",
+  "panel.waking": "正在唤醒…",
+  "panel.wakeSent": "已发送唤醒请求。",
+  "panel.wakeFailed": "无法唤醒设备。"
 }

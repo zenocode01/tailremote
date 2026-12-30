@@ -1,6 +1,6 @@
 #include "HostInternal.h"
+#include "transfer/TransferInternal.h"
 #include <windows.h>
-#include <atomic>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -9,12 +9,9 @@ namespace tv::host_detail {
 namespace {
 
 constexpr wchar_t kOverlayClass[] = L"TailRemotePrivacyOverlay";
-constexpr wchar_t kHostClass[] = L"TailRemotePrivacyHost";
-constexpr UINT kMsgSet = WM_APP + 1;
-
 std::mutex gMutex;
-HWND gHostWindow = nullptr;
-std::atomic<bool> gEnabled{false};
+HANDLE gProc = nullptr;
+bool gEnabled = false;
 
 LRESULT CALLBACK overlayProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
@@ -39,71 +36,77 @@ BOOL CALLBACK enumMonitors(HMONITOR monitor, HDC, LPRECT, LPARAM) {
     return TRUE;
 }
 
-LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    if (msg == kMsgSet) {
-        const bool enable = wp != 0;
-        if (enable == gEnabled) return 1;
-        if (enable) {
-            EnumDisplayMonitors(nullptr, nullptr, enumMonitors, 0);
-            if (!gEnabled) gEnabled = true;
-        } else {
-            EnumWindows([](HWND w, LPARAM) -> BOOL {
-                wchar_t cls[64]{};
-                if (GetClassNameW(w, cls, ARRAYSIZE(cls)) && wcscmp(cls, kOverlayClass) == 0) DestroyWindow(w);
-                return TRUE;
-            }, 0);
-            gEnabled = false;
-        }
-        return 1;
+bool launchOverlayProcess(bool systemToken) {
+    wchar_t exe[MAX_PATH]{};
+    if (GetModuleFileNameW(nullptr, exe, ARRAYSIZE(exe)) == 0) return false;
+    const std::wstring cmd = L"\"" + std::wstring(exe) + L"\" --privacy-overlay " +
+                             std::to_wstring(GetCurrentProcessId());
+    std::vector<wchar_t> cmdbuf(cmd.begin(), cmd.end());
+    cmdbuf.push_back(L'\0');
+    STARTUPINFOW si{sizeof(si)};
+    PROCESS_INFORMATION pi{};
+    BOOL ok = FALSE;
+    HANDLE token = nullptr;
+    if (systemToken) {
+        token = transfer_detail::querySessionUserToken();
+        if (!token) return false;
+        si.lpDesktop = const_cast<LPWSTR>(L"winsta0\\default");
+        ok = CreateProcessAsUserW(token, exe, cmdbuf.data(), nullptr, nullptr, FALSE,
+                                  CREATE_UNICODE_ENVIRONMENT, nullptr, nullptr, &si, &pi);
+        CloseHandle(token);
+    } else {
+        ok = CreateProcessW(exe, cmdbuf.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi);
     }
-    if (msg == WM_DESTROY) {
-        PostQuitMessage(0);
-        return 0;
-    }
-    return DefWindowProcW(hwnd, msg, wp, lp);
-}
-
-HWND ensureHostWindow() {
-    if (gHostWindow) return gHostWindow;
-    std::atomic<HWND> created{nullptr};
-    HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (!ready) return nullptr;
-    std::thread([&created, ready] {
-        HINSTANCE inst = GetModuleHandleW(nullptr);
-        WNDCLASSW wc{};
-        wc.lpfnWndProc = overlayProc;
-        wc.hInstance = inst;
-        wc.lpszClassName = kOverlayClass;
-        wc.hbrBackground = CreateSolidBrush(RGB(0, 0, 0));
-        RegisterClassW(&wc);
-        WNDCLASSW hc{};
-        hc.lpfnWndProc = hostProc;
-        hc.hInstance = inst;
-        hc.lpszClassName = kHostClass;
-        RegisterClassW(&hc);
-        HWND host = CreateWindowExW(0, kHostClass, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, inst, nullptr);
-        created.store(host);
-        SetEvent(ready);
-        if (!host) return;
-        MSG msg{};
-        while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-    }).detach();
-    WaitForSingleObject(ready, 5000);
-    CloseHandle(ready);
-    gHostWindow = created.load();
-    return gHostWindow;
+    if (!ok) return false;
+    CloseHandle(pi.hThread);
+    gProc = pi.hProcess;
+    return true;
 }
 
 bool setPrivacyLocked(bool enable) {
-    HWND host = ensureHostWindow();
-    if (!host) return false;
-    return SendMessageW(host, kMsgSet, enable ? 1 : 0, 0) != 0;
+    if (enable == gEnabled) return true;
+    if (enable) {
+        bool isSystem = false;
+        transfer_detail::isLocalSystemProcess(isSystem);
+        if (!launchOverlayProcess(isSystem)) return false;
+        gEnabled = true;
+        return true;
+    }
+    if (gProc) {
+        TerminateProcess(gProc, 0);
+        WaitForSingleObject(gProc, 2000);
+        CloseHandle(gProc);
+        gProc = nullptr;
+    }
+    gEnabled = false;
+    return true;
 }
 
 } // namespace
+
+void runPrivacyOverlayProcess(DWORD parentPid) {
+    HINSTANCE inst = GetModuleHandleW(nullptr);
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = overlayProc;
+    wc.hInstance = inst;
+    wc.lpszClassName = kOverlayClass;
+    wc.hbrBackground = CreateSolidBrush(RGB(0, 0, 0));
+    RegisterClassW(&wc);
+    EnumDisplayMonitors(nullptr, nullptr, enumMonitors, 0);
+    const DWORD mainThread = GetCurrentThreadId();
+    if (HANDLE parent = OpenProcess(SYNCHRONIZE, FALSE, parentPid)) {
+        std::thread([parent, mainThread] {
+            WaitForSingleObject(parent, INFINITE);
+            CloseHandle(parent);
+            PostThreadMessageW(mainThread, WM_QUIT, 0, 0);
+        }).detach();
+    }
+    MSG msg{};
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+}
 
 bool setPrivacyEnabled(bool enabled) {
     std::lock_guard lock(gMutex);

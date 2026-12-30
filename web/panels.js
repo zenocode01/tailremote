@@ -4,7 +4,8 @@ import { renderFilePanel } from './file-browser.js';
 import { localizeError, onLanguageChange, t } from './i18n.js';
 import { renderTerminalPanel } from './terminal.js';
 import { renderPowerPanel } from './power.js';
-import { el, formatNetworkPath, renderStreamPanel, segmentedField } from './panel-stream.js';
+import { el } from './dom.js';
+import { formatNetworkPath, renderStreamPanel, segmentedField } from './panel-stream.js';
 
 export { formatNetworkPath };
 
@@ -72,6 +73,7 @@ export function installPanels({
   let disposeStream = null;
   let disposeFiles = null;
   let disposeTerminal = null;
+  let disposePower = null;
   let streamUpdates = Promise.resolve();
   let disposeModes = () => {};
   let syncDataSaverUi = null;
@@ -157,6 +159,8 @@ export function installPanels({
     disposeFiles = null;
     disposeTerminal?.();
     disposeTerminal = null;
+    disposePower?.();
+    disposePower = null;
     input.releaseAll();
     disposeModes();
     syncDataSaverUi = null;
@@ -184,6 +188,8 @@ export function installPanels({
     disposeFiles = null;
     disposeTerminal?.();
     disposeTerminal = null;
+    disposePower?.();
+    disposePower = null;
     const trigger = activeTrigger;
     if (activeTrigger) {
       activeTrigger.setAttribute('aria-expanded', 'false');
@@ -516,7 +522,8 @@ export function installPanels({
 
   $('powerButton').onclick = () => {
     if (!openPanel(t('toolbar.power'), $('powerButton'), 'power')) return;
-    renderPowerPanel({ content });
+    const power = renderPowerPanel({ content });
+    disposePower = power.dispose;
   };
 
   $('qualityButton').onclick = () => {

@@ -108,7 +108,7 @@ std::wstring peerActionLabel(const Peer &peer) {
         return T(tv::i18n::Key::DeviceWakeBtn);
     }
     if (!peer.uiCapable) {
-        return peer.terminalCapable ? L"SSH" : std::wstring();
+        return peer.terminalCapable ? T(tv::i18n::Key::DeviceSshBtn) : std::wstring();
     }
     return (!stalePeers && peer.viewing && !peerIsControlling(peer)) ? T(tv::i18n::Key::DeviceShowBtn)
                                                                      : T(tv::i18n::Key::DeviceConnectBtn);
@@ -120,7 +120,7 @@ float peerActionButtonWidth(int rowWidthPx) {
                             tv::i18n::Key::DeviceWakeBtn}) {
         maxLabelW = std::max(maxLabelW, measureTextWidth(T(k), fmtSemiBold.Get()));
     }
-    maxLabelW = std::max(maxLabelW, measureTextWidth(L"SSH", fmtSemiBold.Get()));
+    maxLabelW = std::max(maxLabelW, measureTextWidth(T(tv::i18n::Key::DeviceSshBtn), fmtSemiBold.Get()));
     const float qrOuterW = pxf(88.0f);
     const float measuredBtnW = maxLabelW + pxf(24.0f);
     return std::min(std::max(measuredBtnW, qrOuterW), std::max(qrOuterW, float(rowWidthPx) * 0.45f));

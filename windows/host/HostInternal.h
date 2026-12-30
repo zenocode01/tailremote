@@ -102,6 +102,7 @@ void registerTerminalRoutes(http::Server& srv);
 void registerPowerRoutes(http::Server& srv);
 void registerPrivacyRoutes(http::Server& srv);
 bool setPrivacyEnabled(bool enabled);
+void runPrivacyOverlayProcess(DWORD parentPid);
 void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state);
 void registerPeersRoute(http::Server& server, HostState& state, std::function<void()> onLocalRequest = {});
 } // namespace tv::host_detail

@@ -2034,21 +2034,21 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 78px !important;
-  padding: 10px 8px !important;
+  min-height: 78px;
+  padding: 10px 8px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.12) !important;
-  background: rgba(255, 255, 255, 0.05) !important;
-  color: var(--ink) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ink);
   font-size: 12.5px;
 }
 .powerAction:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.1) !important;
+  background: rgba(255, 255, 255, 0.1);
 }
 .powerAction.danger:hover:not(:disabled) {
-  background: rgba(239, 68, 68, 0.16) !important;
-  border-color: rgba(239, 68, 68, 0.32) !important;
-  color: #fca5a5 !important;
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.32);
+  color: #fca5a5;
 }
 .powerConfirm {
   display: flex;
@@ -2077,15 +2077,15 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
   margin-top: 2px;
 }
 .powerConfirmBtn {
-  min-height: 0 !important;
-  padding: 6px 12px !important;
+  min-height: 0;
+  padding: 6px 12px;
   border-radius: 8px;
   font-size: 12.5px;
 }
 .powerConfirmBtn.danger {
-  background: rgba(239, 68, 68, 0.22) !important;
-  border-color: rgba(239, 68, 68, 0.4) !important;
-  color: #fecaca !important;
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(239, 68, 68, 0.4);
+  color: #fecaca;
 }
 .powerStatus {
   font-size: 12px;
@@ -2139,12 +2139,12 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
 }
 .termCmd {
   width: 100%;
-  min-height: 0 !important;
-  padding: 8px 10px !important;
-  border-radius: 9px !important;
-  background: rgba(255, 255, 255, 0.06) !important;
-  border: 1px solid var(--line) !important;
-  color: var(--ink) !important;
+  min-height: 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+  color: var(--ink);
   font-size: 12.5px;
 }
 #panel[data-kind='files'] {
@@ -2221,8 +2221,8 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
 .fbBtn,
 .fbAction {
   font-size: 12.5px;
-  min-height: 0 !important;
-  padding: 5px 10px !important;
+  min-height: 0;
+  padding: 5px 10px;
   border-radius: 8px;
 }
 .fbSelectAll {
@@ -2251,9 +2251,9 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
   cursor: pointer;
 }
 .fbAction.danger:hover:not(:disabled) {
-  background: rgba(239, 68, 68, 0.18) !important;
-  border-color: rgba(239, 68, 68, 0.34) !important;
-  color: #fca5a5 !important;
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.34);
+  color: #fca5a5;
 }
 .fbChips {
   gap: 4px;
@@ -2262,18 +2262,18 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
   display: none;
 }
 .fbChip {
-  min-height: 0 !important;
-  padding: 4px 9px !important;
-  border-radius: 999px !important;
+  min-height: 0;
+  padding: 4px 9px;
+  border-radius: 999px;
   font-size: 11.5px;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .fbChip.active {
-  background: var(--accent-soft) !important;
-  border-color: rgba(96, 165, 250, 0.45) !important;
-  color: var(--accent-ink) !important;
+  background: var(--accent-soft);
+  border-color: rgba(96, 165, 250, 0.45);
+  color: var(--accent-ink);
 }
 .fbCrumbs {
   flex-wrap: nowrap;
@@ -2283,20 +2283,20 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
 }
 .fbCrumb {
   flex: none;
-  border: 0 !important;
-  background: transparent !important;
-  min-height: 0 !important;
-  padding: 3px 6px !important;
+  border: 0;
+  background: transparent;
+  min-height: 0;
+  padding: 3px 6px;
   border-radius: 6px;
   font-size: 12.5px;
-  color: var(--faint) !important;
+  color: var(--faint);
 }
 .fbCrumb:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.08) !important;
-  color: var(--ink) !important;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
 }
 .fbCrumb:disabled {
-  color: var(--ink) !important;
+  color: var(--ink);
   font-weight: 600;
   opacity: 1;
 }
@@ -2326,12 +2326,12 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
 }
 .fbSearch {
   width: 100%;
-  min-height: 0 !important;
-  padding: 7px 10px !important;
-  border-radius: 9px !important;
-  background: rgba(255, 255, 255, 0.06) !important;
-  border: 1px solid var(--line) !important;
-  color: var(--ink) !important;
+  min-height: 0;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+  color: var(--ink);
   font-size: 12.5px;
 }
 .fbPreview {
@@ -2403,19 +2403,19 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
 }
 .fbMenuItem {
   text-align: left;
-  border: 0 !important;
-  background: transparent !important;
-  color: var(--ink) !important;
-  padding: 7px 10px !important;
-  min-height: 0 !important;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  padding: 7px 10px;
+  min-height: 0;
   border-radius: 6px;
   font-size: 12.5px;
 }
 .fbMenuItem:hover {
-  background: rgba(255, 255, 255, 0.1) !important;
+  background: rgba(255, 255, 255, 0.1);
 }
 .fbMenuItem.danger {
-  color: #fca5a5 !important;
+  color: #fca5a5;
 }
 .fbQueue {
   display: flex;
@@ -2467,16 +2467,16 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
 }
 .fbQBtn {
   flex: none;
-  border: 0 !important;
-  background: transparent !important;
-  min-height: 0 !important;
-  padding: 2px 5px !important;
+  border: 0;
+  background: transparent;
+  min-height: 0;
+  padding: 2px 5px;
   font-size: 11px;
-  color: var(--accent) !important;
+  color: var(--accent);
   border-radius: 5px;
 }
 .fbQBtn:hover {
-  background: rgba(255, 255, 255, 0.08) !important;
+  background: rgba(255, 255, 255, 0.08);
 }
 .fbQBar {
   height: 3px;
@@ -2527,11 +2527,11 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
   flex: 1;
   min-width: 0;
   text-align: left;
-  border: 0 !important;
-  background: transparent !important;
-  color: var(--ink) !important;
-  min-height: 0 !important;
-  padding: 6px 6px !important;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  min-height: 0;
+  padding: 6px 6px;
   border-radius: 6px;
   font-size: 13px;
   cursor: pointer;
@@ -2543,8 +2543,8 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
   flex: none;
 }
 .fbRowAction {
-  width: 26px !important;
-  height: 26px !important;
+  width: 26px;
+  height: 26px;
 }
 .fbRowAction:disabled {
   opacity: 0.35;
@@ -2582,16 +2582,16 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
 .fbShowMore {
   width: 100%;
   margin-top: 4px;
-  border: 1px dashed rgba(255, 255, 255, 0.18) !important;
-  background: transparent !important;
-  color: var(--accent) !important;
-  min-height: 0 !important;
-  padding: 7px 8px !important;
+  border: 1px dashed rgba(255, 255, 255, 0.18);
+  background: transparent;
+  color: var(--accent);
+  min-height: 0;
+  padding: 7px 8px;
   border-radius: 8px;
   font-size: 12px;
 }
 .fbShowMore:hover {
-  background: rgba(255, 255, 255, 0.06) !important;
+  background: rgba(255, 255, 255, 0.06);
 }
 .fbEmpty,
 .fbNote {

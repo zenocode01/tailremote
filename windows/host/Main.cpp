@@ -3,6 +3,7 @@
 #include "cli/Cli.h"
 #include "Firewall.h"
 #include "Host.h"
+#include "HostInternal.h"
 #include "I18n.h"
 #include "Json.h"
 #include "Service.h"
@@ -461,6 +462,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
             if (wargc >= 2 && std::wstring_view(wargv[1]) == L"--sync-firewall") {
                 LocalFree(wargv);
                 return tv::ensureFirewallRules() ? 0 : 1;
+            }
+            if (wargc >= 2 && std::wstring_view(wargv[1]) == L"--privacy-overlay") {
+                const DWORD parentPid = wargc >= 3 ? static_cast<DWORD>(_wtoi(wargv[2])) : 0;
+                LocalFree(wargv);
+                tv::host_detail::runPrivacyOverlayProcess(parentPid);
+                return 0;
             }
             LocalFree(wargv);
         }

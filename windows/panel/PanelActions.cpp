@@ -446,7 +446,7 @@ void connectPeer(size_t i) {
                 return;
             }
         }
-        MessageBoxW(window, T(tv::i18n::Key::ErrOpenBrowser).c_str(), T(tv::i18n::Key::AppTitle).c_str(),
+        MessageBoxW(window, T(tv::i18n::Key::ErrOpenSsh).c_str(), T(tv::i18n::Key::AppTitle).c_str(),
                     MB_ICONWARNING);
         return;
     }

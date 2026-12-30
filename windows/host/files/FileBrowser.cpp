@@ -379,7 +379,7 @@ bool deleteEntries(const std::vector<std::string>& utf8Paths, bool permanent, si
                     imp.error.empty() ? "The active user session is unavailable." : imp.error.c_str());
     }
     if (utf8Paths.empty()) return fail(err, httpStatus, 400, "No items selected.");
-    if (utf8Paths.size() > kMaxDeleteEntries) return fail(err, httpStatus, 400, "Too many items selected.");
+    if (utf8Paths.size() > kMaxSelectionEntries) return fail(err, httpStatus, 400, "Too many items selected.");
 
     std::vector<std::wstring> paths;
     paths.reserve(utf8Paths.size());
@@ -461,7 +461,8 @@ HANDLE openDownload(const std::string& utf8Path, std::string& outName, uint64_t&
         return INVALID_HANDLE_VALUE;
     }
     HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+                           nullptr, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (h == INVALID_HANDLE_VALUE) {
         failWin(err, httpStatus, GetLastError(), "Could not open the file.");
         return INVALID_HANDLE_VALUE;
@@ -473,6 +474,11 @@ HANDLE openDownload(const std::string& utf8Path, std::string& outName, uint64_t&
         !GetFileSizeEx(h, &sz) || sz.QuadPart < 0) {
         CloseHandle(h);
         fail(err, httpStatus, 404, "The file is not available.");
+        return INVALID_HANDLE_VALUE;
+    }
+    if ((info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        CloseHandle(h);
+        fail(err, httpStatus, 400, "Links cannot be downloaded.");
         return INVALID_HANDLE_VALUE;
     }
     outSize = static_cast<uint64_t>(sz.QuadPart);
@@ -551,6 +557,7 @@ struct ArchiveFile {
     std::string name;
     uint64_t size = 0;
     int64_t mtime = 0;
+    bool dir = false;
 };
 
 struct ZipCentralEntry {
@@ -560,6 +567,7 @@ struct ZipCentralEntry {
     uint16_t date = 0;
     uint32_t offset = 0;
     std::string name;
+    bool dir = false;
 };
 
 std::wstring lowerPath(const std::wstring& p) {
@@ -707,10 +715,12 @@ bool transferEntries(const std::vector<std::string>& utf8Paths, const std::strin
                     imp.error.empty() ? "The active user session is unavailable." : imp.error.c_str());
     }
     if (utf8Paths.empty()) return fail(err, httpStatus, 400, "No items selected.");
-    if (utf8Paths.size() > kMaxDeleteEntries) return fail(err, httpStatus, 400, "Too many items selected.");
+    if (utf8Paths.size() > kMaxSelectionEntries) return fail(err, httpStatus, 400, "Too many items selected.");
     std::wstring destDir;
     if (!resolveDestDirectory(utf8DestDir, destDir, err, httpStatus)) return false;
 
+    struct Op { std::wstring src, target; bool dir; };
+    std::vector<Op> ops;
     for (const auto& utf8 : utf8Paths) {
         std::wstring src;
         std::string pathErr;
@@ -730,59 +740,70 @@ bool transferEntries(const std::vector<std::string>& utf8Paths, const std::strin
         if (!move && isDir && (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
             return fail(err, httpStatus, 400, "Links cannot be copied.");
         }
-        const std::wstring target = uniqueChildPath(destDir, fs::filename(src), isDir);
-        if (target.empty()) return fail(err, httpStatus, 400, "Could not find an available name in the destination folder.");
+        ops.push_back({src, {}, isDir});
+    }
 
+    std::vector<std::pair<std::wstring, std::wstring>> done;
+    auto rollback = [&] {
+        for (auto it = done.rbegin(); it != done.rend(); ++it) {
+            if (move) MoveFileExW(it->second.c_str(), it->first.c_str(), 0);
+            else fs::removeAll(it->second);
+        }
+    };
+
+    for (auto& op : ops) {
+        op.target = uniqueChildPath(destDir, fs::filename(op.src), op.dir);
+        if (op.target.empty()) {
+            rollback();
+            return fail(err, httpStatus, 400, "Could not find an available name in the destination folder.");
+        }
         if (move) {
-            if (MoveFileExW(src.c_str(), target.c_str(), 0)) {
+            if (MoveFileExW(op.src.c_str(), op.target.c_str(), 0)) {
+                done.emplace_back(op.src, op.target);
                 ++count;
                 continue;
             }
             const DWORD moveErr = GetLastError();
             if (moveErr != ERROR_NOT_SAME_DEVICE) {
+                rollback();
                 if (moveErr == ERROR_ALREADY_EXISTS || moveErr == ERROR_FILE_EXISTS) {
                     return fail(err, httpStatus, 409, "A file or folder with that name already exists.");
                 }
                 return failWin(err, httpStatus, moveErr, "Could not move the item.");
             }
-            // Cross-volume move: copy then remove the source.
             std::string copyErr;
             int copyStatus = 500;
             size_t entries = 0;
             bool copied = false;
-            if (isDir) {
-                copied = copyTreeRecursive(src, target, entries, copyErr, copyStatus);
-            } else if (copyFileStream(src, target)) {
-                copied = true;
-            } else {
-                copyErr = "Could not copy a file.";
-            }
+            if (op.dir) copied = copyTreeRecursive(op.src, op.target, entries, copyErr, copyStatus);
+            else if (copyFileStream(op.src, op.target)) copied = true;
+            else copyErr = "Could not copy a file.";
             if (!copied) {
-                fs::removeAll(target);
+                fs::removeAll(op.target);
+                rollback();
                 return fail(err, httpStatus, copyStatus, copyErr.empty() ? "Could not move the item." : copyErr.c_str());
             }
-            if (!fs::removeAll(src)) {
+            if (!fs::removeAll(op.src)) {
+                rollback();
                 return fail(err, httpStatus, 500, "Copied the item but could not remove the original.");
             }
+            done.emplace_back(op.src, op.target);
             ++count;
             continue;
         }
-
         std::string copyErr;
         int copyStatus = 500;
         size_t entries = 0;
         bool copied = false;
-        if (isDir) {
-            copied = copyTreeRecursive(src, target, entries, copyErr, copyStatus);
-        } else if (copyFileStream(src, target)) {
-            copied = true;
-        } else {
-            copyErr = "Could not copy a file.";
-        }
+        if (op.dir) copied = copyTreeRecursive(op.src, op.target, entries, copyErr, copyStatus);
+        else if (copyFileStream(op.src, op.target)) copied = true;
+        else copyErr = "Could not copy a file.";
         if (!copied) {
-            fs::removeAll(target);
+            fs::removeAll(op.target);
+            rollback();
             return fail(err, httpStatus, copyStatus, copyErr.empty() ? "Could not copy the item." : copyErr.c_str());
         }
+        done.emplace_back(op.src, op.target);
         ++count;
     }
     return true;
@@ -894,7 +915,7 @@ bool buildArchive(const std::vector<std::string>& utf8Paths, std::string& outZip
                     imp.error.empty() ? "The active user session is unavailable." : imp.error.c_str());
     }
     if (utf8Paths.empty()) return fail(err, httpStatus, 400, "No items selected.");
-    if (utf8Paths.size() > kMaxDeleteEntries) return fail(err, httpStatus, 400, "Too many items selected.");
+    if (utf8Paths.size() > kMaxSelectionEntries) return fail(err, httpStatus, 400, "Too many items selected.");
 
     std::vector<ArchiveFile> files;
     uint64_t totalBytes = 0;
@@ -917,8 +938,13 @@ bool buildArchive(const std::vector<std::string>& utf8Paths, std::string& outZip
         if (files.size() >= kMaxArchiveEntries) return failCollect(400, "Too many files to download.");
         if (size > kMaxArchiveBytes - totalBytes) return failCollect(400, "The selection is too large to download as a ZIP.");
         const std::string leafUtf8 = i18n::toUtf8(leaf);
-        files.push_back({path, prefix.empty() ? leafUtf8 : prefix + "/" + leafUtf8, size, mtime});
+        files.push_back({path, prefix.empty() ? leafUtf8 : prefix + "/" + leafUtf8, size, mtime, false});
         totalBytes += size;
+        return true;
+    };
+    auto addDir = [&](const std::string& prefix) -> bool {
+        if (files.size() >= kMaxArchiveEntries) return failCollect(400, "Too many files to download.");
+        files.push_back({L"", prefix + "/", 0, 0, true});
         return true;
     };
 
@@ -930,6 +956,7 @@ bool buildArchive(const std::vector<std::string>& utf8Paths, std::string& outZip
                 if (e.isReparsePoint() && e.isDirectory()) return true;
                 const std::string childPrefix = prefix + "/" + i18n::toUtf8(e.name);
                 if (e.isDirectory()) {
+                    if (!addDir(childPrefix)) return false;
                     ok = walkDir(e.path, childPrefix, depth + 1);
                     return ok;
                 }
@@ -957,6 +984,9 @@ bool buildArchive(const std::vector<std::string>& utf8Paths, std::string& outZip
             if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
                 return fail(err, httpStatus, 400, "Links cannot be downloaded.");
             }
+            if (!addDir(i18n::toUtf8(leaf))) {
+                return fail(err, httpStatus, collectStatus, collectErr.empty() ? "Could not read the selection." : collectErr.c_str());
+            }
             if (!walkDir(path, i18n::toUtf8(leaf), 0)) {
                 return fail(err, httpStatus, collectStatus, collectErr.empty() ? "Could not read the selection." : collectErr.c_str());
             }
@@ -979,34 +1009,37 @@ bool buildArchive(const std::vector<std::string>& utf8Paths, std::string& outZip
     std::vector<ZipCentralEntry> central;
     central.reserve(files.size());
     for (const auto& f : files) {
-        HANDLE h = CreateFileW(f.path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                               nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
-        if (h == INVALID_HANDLE_VALUE) return fail(err, httpStatus, 500, "Could not read a file in the selection.");
-        LARGE_INTEGER sz{};
-        if (!GetFileSizeEx(h, &sz) || sz.QuadPart < 0 || static_cast<uint64_t>(sz.QuadPart) > kMaxArchiveBytes) {
-            CloseHandle(h);
-            return fail(err, httpStatus, 500, "Could not read a file in the selection.");
-        }
-        const size_t size = static_cast<size_t>(sz.QuadPart);
-        std::string data(size, '\0');
-        size_t done = 0;
-        bool readOk = true;
-        while (done < size) {
-            DWORD got = 0;
-            DWORD want = static_cast<DWORD>(std::min<size_t>(size - done, 1u << 20));
-            if (!ReadFile(h, data.data() + done, want, &got, nullptr) || got == 0) {
-                readOk = false;
-                break;
+        std::string data;
+        if (!f.dir) {
+            HANDLE h = CreateFileW(f.path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                   nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+            if (h == INVALID_HANDLE_VALUE) return fail(err, httpStatus, 500, "Could not read a file in the selection.");
+            LARGE_INTEGER sz{};
+            if (!GetFileSizeEx(h, &sz) || sz.QuadPart < 0 || static_cast<uint64_t>(sz.QuadPart) > kMaxArchiveBytes) {
+                CloseHandle(h);
+                return fail(err, httpStatus, 500, "Could not read a file in the selection.");
             }
-            done += got;
+            const size_t size = static_cast<size_t>(sz.QuadPart);
+            data.assign(size, '\0');
+            size_t done = 0;
+            bool readOk = true;
+            while (done < size) {
+                DWORD got = 0;
+                DWORD want = static_cast<DWORD>(std::min<size_t>(size - done, 1u << 20));
+                if (!ReadFile(h, data.data() + done, want, &got, nullptr) || got == 0) {
+                    readOk = false;
+                    break;
+                }
+                done += got;
+            }
+            CloseHandle(h);
+            if (!readOk) return fail(err, httpStatus, 500, "Could not read a file in the selection.");
         }
-        CloseHandle(h);
-        if (!readOk) return fail(err, httpStatus, 500, "Could not read a file in the selection.");
 
         const std::string name = uniqueZipName(f.name, usedNames);
-        const uint32_t crc = zipCrc32(reinterpret_cast<const unsigned char*>(data.data()), data.size());
+        const uint32_t crc = f.dir ? 0 : zipCrc32(reinterpret_cast<const unsigned char*>(data.data()), data.size());
         uint16_t timeField = 0, dateField = 0;
-        dosTimeDate(f.mtime, timeField, dateField);
+        dosTimeDate(f.dir ? 0 : f.mtime, timeField, dateField);
         ZipCentralEntry cd;
         cd.crc = crc;
         cd.size = static_cast<uint32_t>(data.size());
@@ -1014,6 +1047,7 @@ bool buildArchive(const std::vector<std::string>& utf8Paths, std::string& outZip
         cd.date = dateField;
         cd.offset = static_cast<uint32_t>(zip.size());
         cd.name = name;
+        cd.dir = f.dir;
         put32(zip, 0x04034b50u);
         put16(zip, 20);
         put16(zip, 0x0800);
@@ -1046,7 +1080,7 @@ bool buildArchive(const std::vector<std::string>& utf8Paths, std::string& outZip
         put16(zip, 0);
         put16(zip, 0);
         put16(zip, 0);
-        put32(zip, 0);
+        put32(zip, cd.dir ? 0x10u : 0u);
         put32(zip, cd.offset);
         zip.append(cd.name);
     }
